@@ -1,0 +1,56 @@
+# Accidentes de Madrid como stream con cambios reales
+
+Trabajo final de Aprendizaje Online (grupo 4). Los accidentes de tráfico de Madrid de 2019 a septiembre de 2026 se tratan como un stream en MOA:
+
+- **Clasificación prequential:** ¿el accidente tendrá víctimas? ¿Algún herido grave o fallecido (KSI)?
+- **Detección de cambios:** el confinamiento de 2020 y los cambios graduales.
+- **Clustering de puntos negros.**
+
+La propuesta aprobada está en [docs/proposal.md](docs/proposal.md) y el plan de trabajo en [docs/plan.md](docs/plan.md).
+
+## Qué hace falta en el ordenador antes de empezar
+
+| Qué | Versión | Para qué | Cómo comprobarlo |
+|---|---|---|---|
+| [git](https://git-scm.com) | cualquiera reciente | clonar y versionar | `git --version` |
+| [uv](https://docs.astral.sh/uv/getting-started/installation/) | reciente (probado con 0.11) | crea el entorno de Python 3.13 e instala las librerías de `uv.lock`; si no hay Python 3.13, lo descarga solo | `uv --version` |
+| Java **JDK** (no basta el JRE: hace falta `javac`) | 21 o superior | ejecutar MOA y compilar la clase Java del clustering | `java -version` y `javac -version` |
+| MOA | 2024.07.0, el binario ([zip de 67 MB](https://github.com/Waikato/moa/releases/download/2024.07.0/moa-release-2024.07.0-bin.zip)) | los experimentos | `ls ../moa-release-2024.07.0/lib/moa.jar` |
+| Conexión a internet | — | descargar los datos de [datos.madrid.es](https://datos.madrid.es/dataset/300228-0-accidentes-trafico-detalle) | — |
+
+**Dónde va MOA.** El zip se descomprime **al lado** de esta carpeta, no dentro:
+
+```text
+aprendizaje online/
+  moa-release-2024.07.0/   <- MOA binary (bin/, lib/, ...)
+  final_project/           <- this repository
+```
+
+En macOS con Homebrew, Java se instala con `brew install openjdk@21`. Después hay que poner `JAVA_HOME` en `~/.zshrc`, como indica `brew info openjdk@21`.
+
+**Espacio en disco:** unos 200 MB para el entorno de Python (`.venv/`) y unos 70 MB para los datos descargados (`data/raw/`).
+
+Las rutas con espacios no son un problema: todos los comandos usan rutas relativas a esta carpeta.
+
+## Puesta en marcha
+
+Desde esta carpeta:
+
+```bash
+uv sync                                            # create .venv with the exact versions in uv.lock
+uv run python src/download_data.py --years 2019-2026   # data/raw/<year>/accidents.csv + manifest.csv
+uv run pytest -q                                   # tests
+```
+
+`data/` no se versiona: cada uno la regenera con los comandos de arriba. El fichero de 2026 que hay en el portal cambia cada mes. Para que los resultados coincidan, el stream se corta el 2026-09-30.
+
+## Estado
+
+| Tarea del plan | Estado |
+|---|---|
+| 1. Entorno y descarga de 2019–2026 | Hecha |
+| 2. Tabla por accidente | Pendiente |
+| 3. ARFF para MOA | Pendiente |
+| 4–6. Parte supervisada y cambios | Pendiente |
+| 7–8. Clustering y puntos negros | Pendiente |
+| 9. Conclusiones y entrega | Pendiente |
