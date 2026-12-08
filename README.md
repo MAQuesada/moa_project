@@ -13,8 +13,9 @@ La propuesta aprobada está en [docs/proposal.md](docs/proposal.md) y el plan de
 | Qué | Versión | Para qué | Cómo comprobarlo |
 |---|---|---|---|
 | [git](https://git-scm.com) | cualquiera reciente | clonar y versionar | `git --version` |
-| [uv](https://docs.astral.sh/uv/getting-started/installation/) | reciente (probado con 0.11) | crea el entorno de Python 3.13 e instala las librerías de `uv.lock`; si no hay Python 3.13, lo descarga solo | `uv --version` |
+| [uv](https://docs.astral.sh/uv/getting-started/installation/) | reciente (probado con 0.11) | crea el entorno con Python 3.13 (fijado en `.python-version`) e instala las librerías de `uv.lock`; si no hay Python 3.13, lo descarga solo | `uv --version` |
 | Java **JDK** (no basta el JRE: hace falta `javac`) | 21 o superior | ejecutar MOA y compilar la clase Java del clustering | `java -version` y `javac -version` |
+| bash | la del sistema | los scripts de experimentos (`experiments.sh`) | `bash --version` |
 | MOA | 2024.07.0, el binario ([zip de 67 MB](https://github.com/Waikato/moa/releases/download/2024.07.0/moa-release-2024.07.0-bin.zip)) | los experimentos | `ls ../moa-release-2024.07.0/lib/moa.jar` |
 | Conexión a internet | — | descargar los datos de [datos.madrid.es](https://datos.madrid.es/dataset/300228-0-accidentes-trafico-detalle) | — |
 
@@ -26,9 +27,19 @@ aprendizaje online/
   final_project/           <- this repository
 ```
 
-En macOS con Homebrew, Java se instala con `brew install openjdk@21`. Después hay que poner `JAVA_HOME` en `~/.zshrc`, como indica `brew info openjdk@21`.
+**Cómo instalar Java:**
 
-**Espacio en disco:** unos 200 MB para el entorno de Python (`.venv/`) y unos 70 MB para los datos descargados (`data/raw/`).
+- **macOS (Homebrew):** `brew install openjdk@21`. Esta versión no se enlaza sola en el `PATH`, así que hay que añadir estas dos líneas a `~/.zshrc` y abrir una terminal nueva:
+
+  ```bash
+  export JAVA_HOME="$(brew --prefix openjdk@21)/libexec/openjdk.jdk/Contents/Home"
+  export PATH="$JAVA_HOME/bin:$PATH"
+  ```
+
+- **Linux (Debian/Ubuntu):** `sudo apt install openjdk-21-jdk`.
+- **Windows:** usar [WSL 2](https://learn.microsoft.com/windows/wsl/install) con Ubuntu y seguir los pasos de Linux dentro de WSL. Los scripts son de bash, y el classpath de Java usa `:`, que en Windows nativo sería `;`.
+
+**Espacio en disco:** unos 215 MB para el entorno de Python (`.venv/`) y unos 70 MB para los datos descargados (`data/raw/`).
 
 Las rutas con espacios no son un problema: todos los comandos usan rutas relativas a esta carpeta.
 
