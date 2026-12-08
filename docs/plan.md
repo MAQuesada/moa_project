@@ -31,6 +31,9 @@
   - Celda 3: `norm`, `read_raw`.
   - Celda 5: `SEVERITY`, `ACCIDENT_TYPE`, `WEATHER`, `map_accident_type`, `map_vehicle`, `parse_coordinate`, `MADRID_BBOX_UTM`.
   - Celda 10: `involves_*`, que solo cuenta conductores y pasajeros.
+- **Desconocidos como ausentes:** un `unknown` en `district`, `accident_type` o `weather` se escribe en el ARFF como `?` (valor ausente), no como categoría.
+  - Motivo, medido el 2026-12-08: con el tiempo desconocido solo un 3 % de los accidentes tiene víctimas (n = 19346), frente a un ~50 % con el resto. Refleja cómo se rellena el parte, no algo que se sepa en el aviso.
+  - Como categoría subía el Kappa de HT en `victims` de 53.53 a 56.32 sin que el modelo supiera nada más.
 - **Coordenadas:** en km (UTM / 1000). Un 0 o un valor fuera de `MADRID_BBOX_UTM` cuenta como sin coordenadas.
 - **MOA:** se usa el binario, sin Maven. Las rutas de los ARFF dentro de las tareas son relativas a `final_project/`, porque MOA parte la tarea por espacios y la ruta absoluta tiene espacios.
 - **Idioma:**
@@ -152,7 +155,10 @@ def test_coordinates_in_km_and_outliers_missing():       # "440068,5" -> 440.068
     - `n_persons` es numérico; el resto, nominal.
     - Los booleanos van como `{no,yes}`.
     - La clase es el último atributo, también `{no,yes}`.
-    - `coordinates.arff` solo lleva `x_km, y_km`, sin clase, y solo las filas con coordenadas.
+    - `coordinates.arff` lleva `x_km, y_km` y una clase constante `class {all}`, y solo las filas con coordenadas.
+      - La clase hace falta porque `EvaluateClustering` exige una clase nominal: sin ella falla con `Class attribute 'y_km' is not nominal!`.
+      - Una constante no cambia ni la silueta ni el SSQ.
+    - Los `unknown` de `district`, `accident_type` y `weather` van como `?` (ver «Desconocidos como ausentes»).
   - CLI: `uv run python src/build_streams.py`
 
 - [ ] **Paso 1:** escribir los tests.
@@ -191,7 +197,11 @@ def test_coordinates_index_matches_arff_rows():          # same row count, same 
   - `results/<target>/<run>.txt`: la línea `TASK: …` seguida de la salida CSV de MOA.
   - `results/<target>/<run>_predictions.csv`: lo que escribe la opción `-o`.
 
-El patrón es el de `session7/lab7_experiments.sh`: `add_run NAME LEARNER` y `run_moa`, conserva los resultados que ya existen y admite nombres de corrida como argumentos. La diferencia es que aquí se hace `cd "$SCRIPT_DIR"` antes de llamar a MOA, para que funcionen las rutas relativas.
+El patrón es el de `session7/lab7_experiments.sh`: `add_run NAME LEARNER` y `run_moa`, conserva los resultados que ya existen y admite nombres de corrida como argumentos. Hay tres diferencias:
+
+- Se hace `cd "$SCRIPT_DIR"` antes de llamar a MOA, para que funcionen las rutas relativas.
+- La carpeta de MOA sale de la variable `MOA_HOME`, que por defecto es `../moa-release-2024.07.0`. Así el compañero puede tenerlo en otro sitio.
+- Java se lanza con `-javaagent:$MOA_HOME/lib/sizeofag-1.1.0.jar`. Sin él, `model serialized size (bytes)` y `model cost (RAM-Hours)` salen a 0 (medido el 2026-12-08).
 
 La tarea es la misma en todas las corridas:
 
@@ -230,7 +240,10 @@ En total son 30 corridas. Cada una se llama `<target>_<learner>`, por ejemplo `v
   - `attach_dates(samples: pd.DataFrame, index: pd.DataFrame) -> pd.DataFrame`: añade a cada muestra el `timestamp` de la instancia número `learning evaluation instances`.
   - `change_dates(samples: pd.DataFrame, column: str = "Change detected") -> pd.DataFrame`: devuelve las muestras con un valor > 0, con `timestamp, n_changes`.
     - Ojo: en MOA esa columna cuenta los cambios dentro de cada intervalo de muestreo, no es un acumulado. Se ve en `session7/results/ex4_scd_nb.txt`, n = 200 muestras.
-  - `class_metric(samples: pd.DataFrame, metric: str, class_index: int) -> pd.Series`: `metric` ∈ {`precision`, `recall`, `F1`}.
+  - `class_metric(samples: pd.DataFrame, metric: str, class_index: int) -> pd.Series`: `metric` ∈ {`Precision`, `Recall`, `F1 Score`}.
+    - Lee la columna `f"{metric} for class {class_index} (percent)"`, que es el nombre exacto que imprime MOA, por ejemplo `F1 Score for class 1 (percent)`.
+    - MOA escribe `?` cuando la métrica no está definida (sin positivos en la ventana), así que se lee con `na_values="?"`.
+    - `learning evaluation instances` sale como `153646.0`: hay que pasarlo a entero antes de buscar en el índice.
   - `read_predictions(path: Path) -> pd.DataFrame` con `predicted, actual`.
 
 - [ ] **Paso 1:** escribir los tests. Los textos de MOA de prueba son líneas reales copiadas de `session7/results/ex4_scd_nb.txt` y de una salida de la Tarea 4.
@@ -267,6 +280,7 @@ Secciones:
    - De personas a accidentes.
    - Por qué se deja fuera el alcohol.
    - La tabla de contraste con el EDA (Tarea 2, paso 5).
+   - El artefacto del tiempo desconocido: por qué va como valor ausente y cuánto inflaba el Kappa.
    - La tasa de víctimas y de bicis por año: es el cambio gradual de la propuesta.
 3. **Con víctimas.**
    - Tabla final por learner: accuracy, Kappa, Kappa temporal, tiempo y memoria.
@@ -297,10 +311,21 @@ Secciones:
 La tarea es esta:
 
 ```text
-EvaluateClustering -l <clusterer> -s (FileStream -f data/streams/coordinates.arff -c 0) -i -1 -q -h -d results/clustering/<run>.csv
+EvaluateClustering -l <clusterer> -s (FileStream -f data/streams/coordinates.arff) -i -1 -q -h -d results/clustering/<run>.csv
 ```
 
 Así se miden SSQ y silueta. Son métricas internas, porque no hay clase de referencia.
+
+Tres cosas medidas el 2026-12-08:
+
+- **Sin `-c`.** La clase constante es el último atributo, que es lo que `FileStream` toma por defecto.
+- **CluStream va con `-M`**, para evaluar los micro-clusters.
+  - Sin `-M`, MOA hace k-means sobre ellos con k igual al número de clases, que es 1. Sale silueta 1.0 en todas las filas, y no significa nada.
+  - Con `-M`, el SSQ va de 284 a 396 y la silueta está en torno a 0.70.
+- **El fichero de salida** tiene el formato `Nr;Event;SSQ;SilhCoeff;`: separado por `;`, con un `;` al final.
+  - Hay una fila cada 1000 instancias (el `-h` de `FileStream`), así que salen 153 filas para 153605 accidentes.
+  - Las últimas 605 instancias no se evalúan.
+  - La salida solo está en ese fichero: redirigir con `>` no sirve.
 
 Los clusterers son `clustream.Clustream` y `denstream.WithDBSCAN`:
 
@@ -311,7 +336,8 @@ Los clusterers son `clustream.Clustream` y `denstream.WithDBSCAN`:
 - Antes de lanzar la segunda pasada, sacar los nombres exactos de las opciones con `jshell`, con `new moa.clusterers.clustream.Clustream().getOptions().getHelpString()`. Es lo mismo que se hizo para `EvaluateClustering` el 2026-12-08.
 
 - [ ] **Paso 1:** añadir las 4 corridas, 2 clusterers por 2 configuraciones.
-- [ ] **Paso 2:** lanzarlas. Comprobar que cada CSV tiene las columnas de SSQ y de silueta, y que la última fila llega al número de filas de `coordinates_index.csv`.
+- [ ] **Paso 2:** lanzarlas. Comprobar que cada CSV tiene las columnas `SSQ` y `SilhCoeff` y 153 filas (153605 // 1000).
+  - Con los valores por defecto, DenStream da `Infinity` en el SSQ de algunas filas y silueta 1.0 en 31 de 153. Se comenta en el notebook.
 
 ### Tarea 8: Puntos negros a lo largo del tiempo, con la API de MOA
 
@@ -325,6 +351,8 @@ Los clusterers son `clustream.Clustream` y `denstream.WithDBSCAN`:
   - La clase Java:
     - Uso: `java -cp "classes:../moa-release-2024.07.0/lib/*" HotspotSnapshots <arff> "<clusterer cli>" <every> <out.csv>`.
     - Escribe el CSV `snapshot, instances, cluster, x_km, y_km, radius_km, weight` con los micro-clusters de `getMicroClusteringResult()` cada `<every>` instancias.
+    - Antes de entrenar, cada instancia pierde la clase constante con `inst.deleteAttributeAt(inst.classIndex())`, como hace `BatchCmd`.
+      - Si no, CluStream toma 3 dimensiones (`Clustream.java:80`) y el radio sale encogido a 2/3.
     - Crea el clusterer con `ClassOption.cliStringToObject(cli, Clusterer.class, null)`, así se usan las mismas cadenas que en la Tarea 7.
     - Se compila con `javac -cp "../moa-release-2024.07.0/lib/*" -d classes java/HotspotSnapshots.java`, como en `session5/lab5_experiments.sh`.
   - `match_snapshots(previous: pd.DataFrame, current: pd.DataFrame, max_distance_km: float = 0.5) -> pd.DataFrame`.
