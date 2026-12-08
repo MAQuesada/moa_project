@@ -52,7 +52,16 @@ uv sync                                            # create .venv with the exact
 uv run python src/download_data.py --years 2019-2026   # data/raw/<year>/accidents.csv + manifest.csv
 uv run python src/build_streams.py                # data/streams/*.arff + index files (153646 accidents)
 uv run pytest -q                                   # tests
+./experiments.sh                                   # MOA runs -> results/ (only the missing ones; see below)
 ```
+
+**Experimentos.** `experiments.sh` lanza las 30 corridas supervisadas de MOA.
+
+- Cada corrida deja dos ficheros en `results/<target>/`: `<run>.txt` con las muestras y `<run>_predictions.csv` con la predicción de cada accidente.
+- `results/` sí está versionado, así que no hace falta repetirlas. El script se salta las que ya tienen resultado.
+- Para repetir una corrida concreta: `./experiments.sh victims_ht`.
+- Todas juntas tardan unos 70 minutos (medido el 2026-12-08). Casi todo ese tiempo se lo llevan cinco: SMOTE Bagging (24 min), Under-Over Bagging (17 min) y las tres de Adaptive Random Forest (11 min cada una). El resto tardan segundos.
+- Si MOA no está al lado del repositorio: `MOA_HOME=/ruta/a/moa-release-2024.07.0 ./experiments.sh`.
 
 `data/` no se versiona: cada uno la regenera con los comandos de arriba. Los streams salen en `data/streams/`. Hay tres ARFF de clasificación (`victims`, `ksi` y `victims_alcohol`) y uno de coordenadas para el clustering, cada uno con un índice que da la fecha de cada instancia. El fichero de 2026 que hay en el portal cambia cada mes. Para que los resultados coincidan, el stream se corta el 2026-09-30.
 
@@ -63,6 +72,8 @@ uv run pytest -q                                   # tests
 | 1. Entorno y descarga de 2019–2026 | Hecha |
 | 2. Tabla por accidente | Hecha: coincide con el EDA en 2021–2026 |
 | 3. ARFF para MOA | Hecha: MOA lee los 153646 accidentes |
-| 4–6. Parte supervisada y cambios | Pendiente |
+| 4. Experimentos supervisados en MOA | Hecha: 30 corridas en `results/`, todas llegan a 153646 instancias |
+| 5. Lectura de resultados con fechas | Hecha: `src/moa_results.py` |
+| 6. Notebook, parte supervisada y cambios | Pendiente |
 | 7–8. Clustering y puntos negros | Pendiente |
 | 9. Conclusiones y entrega | Pendiente |
