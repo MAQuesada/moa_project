@@ -39,18 +39,19 @@ Desde esta carpeta:
 ```bash
 uv sync                                            # create .venv with the exact versions in uv.lock
 uv run python src/download_data.py --years 2019-2026   # data/raw/<year>/accidents.csv + manifest.csv
+uv run python src/build_streams.py                # data/streams/*.arff + index files (153646 accidents)
 uv run pytest -q                                   # tests
 ```
 
-`data/` no se versiona: cada uno la regenera con los comandos de arriba. El fichero de 2026 que hay en el portal cambia cada mes. Para que los resultados coincidan, el stream se corta el 2026-09-30.
+`data/` no se versiona: cada uno la regenera con los comandos de arriba. Los streams salen en `data/streams/`. Hay tres ARFF de clasificación (`victims`, `ksi` y `victims_alcohol`) y uno de coordenadas para el clustering, cada uno con un índice que da la fecha de cada instancia. El fichero de 2026 que hay en el portal cambia cada mes. Para que los resultados coincidan, el stream se corta el 2026-09-30.
 
 ## Estado
 
 | Tarea del plan | Estado |
 |---|---|
 | 1. Entorno y descarga de 2019–2026 | Hecha |
-| 2. Tabla por accidente | Pendiente |
-| 3. ARFF para MOA | Pendiente |
+| 2. Tabla por accidente | Hecha: coincide con el EDA en 2021–2026 |
+| 3. ARFF para MOA | Hecha: MOA lee los 153646 accidentes |
 | 4–6. Parte supervisada y cambios | Pendiente |
 | 7–8. Clustering y puntos negros | Pendiente |
 | 9. Conclusiones y entrega | Pendiente |
