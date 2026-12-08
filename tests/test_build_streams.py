@@ -47,7 +47,22 @@ def data_rows(path) -> list[str]:
 def test_header_declares_every_value_in_data(streams_dir):
     header = read_arff_header(streams_dir / "victims.arff")
     assert "fog" in header.domains["weather"]
-    assert {"clear", "cloudy", "rain", "snow_hail", "unknown"} <= set(header.domains["weather"])
+    assert {"clear", "cloudy", "rain", "snow_hail"} <= set(header.domains["weather"])
+
+
+def test_unknown_categories_are_written_as_missing(tmp_path):
+    accidents = make_accidents()
+    accidents.loc[1, ["weather", "district", "accident_type"]] = "unknown"  # earliest accident in time
+    build_streams(accidents, tmp_path)
+    header = read_arff_header(tmp_path / "victims.arff")
+    assert "unknown" not in header.domains["weather"]
+    assert data_rows(tmp_path / "victims.arff")[0].startswith("morning_7_14,sun,mar,?,?,?,2,")
+
+
+def test_write_arff_writes_missing_values_as_question_marks(tmp_path):
+    frame = pd.DataFrame({"weather": ["clear", None], "n_persons": [1.0, None], "has_victims": [True, False]})
+    write_arff(frame, tmp_path / "x.arff", "x", {"weather": ["clear"]}, "has_victims")
+    assert data_rows(tmp_path / "x.arff") == ["clear,1.0000,yes", "?,?,no"]
 
 
 def test_write_arff_rejects_an_undeclared_value(tmp_path):
@@ -88,6 +103,17 @@ def test_rows_follow_timestamp_order(streams_dir):
 def test_coordinates_index_matches_arff_rows(streams_dir):
     index = pd.read_csv(streams_dir / "coordinates_index.csv")
     rows = data_rows(streams_dir / "coordinates.arff")
-    assert read_arff_header(streams_dir / "coordinates.arff").attributes == ["x_km", "y_km"]
     assert index["accident_id"].tolist() == ["2020S000001", "2020S000002", "2020S000003"]
-    assert rows == ["441.0000,4474.0000", "440.5000,4470.1250", "439.2500,4472.5000"]
+    assert rows == ["441.0000,4474.0000,all", "440.5000,4470.1250,all", "439.2500,4472.5000,all"]
+
+
+def test_coordinates_arff_has_a_constant_nominal_class_for_moa_clustering(streams_dir):
+    header = read_arff_header(streams_dir / "coordinates.arff")
+    assert header.attributes == ["x_km", "y_km", "class"]
+    assert header.domains["class"] == ["all"]
+
+
+def test_ksi_class_is_last_with_no_yes_order(streams_dir):
+    header = read_arff_header(streams_dir / "ksi.arff")
+    assert header.domains["is_ksi"] == ["no", "yes"]
+    assert data_rows(streams_dir / "ksi.arff")[3].endswith(",yes")  # 2020S000004 is the only KSI

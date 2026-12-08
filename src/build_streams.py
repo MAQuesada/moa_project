@@ -34,10 +34,15 @@ KNOWN_DOMAINS = {
     "hour_band": HOUR_BANDS,
     "weekday": WEEKDAYS,
     "month": MONTHS,
-    "district": [*DISTRICTS.values(), "unknown"],
-    "accident_type": [*dict.fromkeys(ACCIDENT_TYPE.values()), "other", "unknown"],
-    "weather": [*dict.fromkeys(WEATHER.values()), "unknown"],
+    "district": list(DISTRICTS.values()),
+    "accident_type": [*dict.fromkeys(ACCIDENT_TYPE.values()), "other"],
+    "weather": list(dict.fromkeys(WEATHER.values())),
 }
+# "unknown" here means the police report left the field blank. It is written as an ARFF missing value (?)
+# rather than as a category: unknown weather goes with 3 % of accidents with victims against ~50 % for the
+# rest, because it records how the report was filled in, not something known when the alert comes in.
+UNKNOWN_AS_MISSING = ["district", "accident_type", "weather"]
+COORDINATES_CLASS = "all"  # EvaluateClustering needs a nominal class; a constant one adds no information
 
 
 @dataclass
@@ -52,7 +57,7 @@ def stream_domains(accidents: pd.DataFrame) -> dict[str, list[str]]:
     """Known categories first, then any other value found in the data, so the header covers every row."""
     domains = {}
     for column, known in KNOWN_DOMAINS.items():
-        extra = sorted(set(accidents[column].astype(str)) - set(known))
+        extra = sorted(set(accidents[column].dropna().astype(str)) - set(known))
         domains[column] = [*known, *extra]
     return domains
 
@@ -62,8 +67,8 @@ def write_arff(frame: pd.DataFrame, path: Path, relation: str, nominal_domains: 
     """Write ``frame`` as ARFF with ``class_column`` last.
 
     Boolean columns become nominal ``{no,yes}``; columns in ``nominal_domains`` are nominal with that value
-    list; the rest are numeric. A value missing from its declared list raises ``ValueError`` instead of
-    producing a file that MOA would reject halfway through the stream.
+    list; the rest are numeric. Missing values are written as ``?``. A value missing from its declared list
+    raises ``ValueError`` instead of producing a file that MOA would reject halfway through the stream.
     """
     columns = [c for c in frame.columns if c != class_column] + ([class_column] if class_column else [])
     data = pd.DataFrame(index=frame.index)
@@ -78,7 +83,7 @@ def write_arff(frame: pd.DataFrame, path: Path, relation: str, nominal_domains: 
         if domain is None:
             header.append(f"@attribute {column} numeric")
         else:
-            undeclared = sorted(set(values.astype(str)) - set(domain))
+            undeclared = sorted(set(values.dropna().astype(str)) - set(domain))
             if undeclared:
                 raise ValueError(f"{column}: values {undeclared} are not declared in the ARFF header")
             header.append(f"@attribute {column} {{{','.join(domain)}}}")
@@ -86,7 +91,7 @@ def write_arff(frame: pd.DataFrame, path: Path, relation: str, nominal_domains: 
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("\n".join([*header, "", "@data", ""]))
-        data.to_csv(handle, header=False, index=False, float_format="%.4f", lineterminator="\n")
+        data.to_csv(handle, header=False, index=False, float_format="%.4f", na_rep="?", lineterminator="\n")
 
 
 def read_arff_header(path: Path) -> ArffHeader:
@@ -114,6 +119,8 @@ def write_index(accidents: pd.DataFrame, path: Path) -> None:
 def build_streams(accidents: pd.DataFrame, streams_dir: Path) -> None:
     """Write the four ARFF streams and their indexes, in timestamp order."""
     accidents = accidents.sort_values(["timestamp", "accident_id"], kind="stable").reset_index(drop=True)
+    for column in UNKNOWN_AS_MISSING:
+        accidents[column] = accidents[column].mask(accidents[column].eq("unknown"))
     domains = stream_domains(accidents)
     write_arff(accidents[[*FEATURES, "has_victims"]], streams_dir / "victims.arff",
                "madrid_accidents_victims", domains, "has_victims")
@@ -125,7 +132,8 @@ def build_streams(accidents: pd.DataFrame, streams_dir: Path) -> None:
                {**domains, "alcohol_any": ALCOHOL_DOMAIN}, "has_victims")
     write_index(accidents, streams_dir / "stream_index.csv")
     located = accidents.loc[accidents["x_km"].notna() & accidents["y_km"].notna()]
-    write_arff(located[["x_km", "y_km"]], streams_dir / "coordinates.arff", "madrid_accidents_coordinates", {}, None)
+    write_arff(located[["x_km", "y_km"]].assign(**{"class": COORDINATES_CLASS}), streams_dir / "coordinates.arff",
+               "madrid_accidents_coordinates", {"class": [COORDINATES_CLASS]}, "class")
     write_index(located, streams_dir / "coordinates_index.csv")
 
 
