@@ -1,0 +1,16 @@
+# Python environment and caches
+.venv/
+__pycache__/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Generated data (rebuilt with src/download_data.py and src/build_streams.py)
+data/
+
+# Compiled MOA classes
+classes/
+
+# Plan execution scratch space
+.superpowers/
+
+.DS_Store
