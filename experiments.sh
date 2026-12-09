@@ -34,6 +34,12 @@
 #   denstream_default        DenStream (WithDBSCAN) with its defaults: epsilon 0.02 assumes data scaled to 0-1
 #   denstream_eps03          epsilon 0.3 km
 #
+# Hotspot runs (Task 8): java/HotspotSnapshots.java trains the two tuned clusterers and dumps their micro-clusters
+# (centre, radius, weight) every 2000 accidents (~5 weeks), to follow the hotspots over time.
+#
+#   clustream_hotspots       clustream.Clustream -h 5000
+#   denstream_hotspots       denstream.WithDBSCAN -e 0.3
+#
 # Every learner uses its default configuration, except in the two tuned clustering runs. MOA is deterministic
 # with the default seeds, so each configuration is run once. Runs are sequential so that the CPU times are
 # comparable.
@@ -44,6 +50,7 @@
 #   results/drift/<target>_labels.csv (+ .log)
 #   results/clustering/<run>.csv (Nr;Event;...;numCluster;numClasses;SSQ;SilhCoeff;) + <run>.log (TASK line +
 #   MOA's console)
+#   results/hotspots/<run>.csv (snapshot,instances,cluster,x_km,y_km,radius_km,weight) + <run>.log
 #
 # Usage: ./experiments.sh [run ...]   (no names = every run; existing results are kept unless named)
 # MOA_HOME points to the MOA 2024.07.0 binary (default: ../moa-release-2024.07.0 next to this folder).
@@ -178,6 +185,26 @@ for i in "${!CLUSTERING_NAMES[@]}"; do
   java -cp "$MOA_LIB/*" moa.DoTask "$task" >> "$log" 2>&1 || true
   if ! grep -q "^Task completed" "$log" || ! grep -q "^Nr;Event;.*numCluster;.*SSQ;SilhCoeff;$" "$output" 2>/dev/null; then
     echo "FAILED: $output is missing or incomplete (the reason is at the end of $log)" >&2
+    FAILED+=("$output")
+  fi
+done
+
+SNAPSHOT_EVERY=2000
+for name in clustream_hotspots denstream_hotspots; do
+  wanted "$name" || continue
+  [[ $name == clustream_hotspots ]] && clusterer="clustream.Clustream -h 5000" || clusterer="denstream.WithDBSCAN -e 0.3"
+  output="results/hotspots/$name.csv"
+  log="results/hotspots/$name.log"
+  if keep "$log" "micro-clusters written to"; then
+    echo "$name (kept)"
+    continue
+  fi
+  mkdir -p classes results/hotspots
+  javac -cp "$MOA_LIB/*" -d classes java/HotspotSnapshots.java
+  echo "$name"
+  if ! java -cp "classes:$MOA_LIB/*" HotspotSnapshots data/streams/coordinates.arff "$clusterer" "$SNAPSHOT_EVERY" \
+      "$output" 2> "$log"; then
+    echo "FAILED: $output (the reason is in $log)" >&2
     FAILED+=("$output")
   fi
 done
