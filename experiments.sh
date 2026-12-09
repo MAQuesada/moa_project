@@ -50,6 +50,10 @@ EVALUATOR="(WindowClassificationPerformanceEvaluator -w 1000 -p -r -f)"
 SAMPLE_FREQUENCY=500
 MEMORY_SAMPLE_FREQUENCY=10000
 JAVA_OPENS="--add-opens java.base/java.util=ALL-UNNAMED --add-opens java.base/java.lang=ALL-UNNAMED"
+# The sizeof agent keeps every object it visits, so measuring the 1000 trees of the imbalanced learners needs a
+# large heap: SMOTE Bagging ran out of the default 9 GB on 2026-12-09. MEMORY_HEAP overrides the 24g.
+MEMORY_JAVA_OPTIONS="$JAVA_OPENS -Xmx${MEMORY_HEAP:-24g}"
+declare -a FAILED=()
 
 declare -a NAMES=() TARGETS=() LEARNERS=()
 add_run() { TARGETS+=("$1"); NAMES+=("$2"); LEARNERS+=("$3"); }
@@ -78,7 +82,12 @@ run_moa() {
   local task="$1" output="$2" java_options="$3"
   echo "TASK: $task" > "$output"
   # shellcheck disable=SC2086  # the options are several words on purpose
-  java $java_options -cp "$MOA_LIB/*" -javaagent:"$MOA_LIB/sizeofag-1.1.0.jar" moa.DoTask "$task" >> "$output" 2>&1
+  java $java_options -cp "$MOA_LIB/*" -javaagent:"$MOA_LIB/sizeofag-1.1.0.jar" moa.DoTask "$task" >> "$output" 2>&1 || true
+  # MOA exits with 0 even when the task fails, so a run counts as done only if its samples are in the output.
+  if ! grep -q "^learning evaluation instances" "$output"; then
+    echo "FAILED: $output has no samples (the reason is at the end of the file)" >&2
+    FAILED+=("$output")
+  fi
 }
 
 selected=("$@")
@@ -110,7 +119,7 @@ for i in "${!NAMES[@]}"; do
     else
       mkdir -p results/memory
       echo "${name}_memory"
-      run_moa "EvaluatePrequential -l $learner -s $stream -e BasicClassificationPerformanceEvaluator -f $MEMORY_SAMPLE_FREQUENCY" "$output" "$JAVA_OPENS"
+      run_moa "EvaluatePrequential -l $learner -s $stream -e BasicClassificationPerformanceEvaluator -f $MEMORY_SAMPLE_FREQUENCY" "$output" "$MEMORY_JAVA_OPTIONS"
     fi
   fi
 done
@@ -128,3 +137,8 @@ for target in victims ksi; do
   echo "$name"
   java -cp "classes:$MOA_LIB/*" LabelDetectors "data/streams/$target.arff" "$output" 2> "results/drift/$name.log"
 done
+
+if [[ ${#FAILED[@]} -gt 0 ]]; then
+  echo "${#FAILED[@]} run(s) failed: ${FAILED[*]}" >&2
+  exit 1
+fi
