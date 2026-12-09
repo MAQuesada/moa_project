@@ -41,7 +41,7 @@
   - El notebook y el informe, en español, en forma impersonal y tono casual.
   - Números con 2 decimales como máximo, punto decimal y sin separador de miles.
 - **Instalaciones:** todo lo que se instale se apunta en `../INSTALACIONES.md`, con cómo quitarlo.
-- **Sin git:** la carpeta no está en git, así que el plan no tiene pasos de commit.
+- **Git:** la carpeta es un repositorio git. Al terminar cada tarea se propone un commit, que se hace cuando el usuario lo pide.
 
 ## Review Focus
 
@@ -223,6 +223,8 @@ La ventana de 1000 accidentes son unas 2–3 semanas, y una muestra cada 500 es 
 
 En total son 30 corridas. Cada una se llama `<target>_<learner>`, por ejemplo `victims_majority`, `ksi_ht` o `ksi_scd_ht_ddm`. MOA es determinista con las semillas por defecto, así que basta con una corrida por configuración, como en los labs.
 
+**Memoria (añadido el 2026-12-09, tras la revisión de las Tareas 4–5).** Con Java 21, el agente `sizeofag` no ve dentro de los objetos de `java.util` y `java.lang`, y el tamaño del modelo sale de 4 a 36 veces más pequeño. Con `--add-opens java.base/java.util=ALL-UNNAMED --add-opens java.base/java.lang=ALL-UNNAMED` lo mide bien. El problema es que medir un conjunto grande cada 500 accidentes cuesta más que entrenarlo, y MOA lo suma al tiempo: ARF en `victims` pasa de 663 a 8252 s de CPU, con las mismas predicciones. Por eso hay un segundo grupo, `<run>_memory`, con las mismas 30 configuraciones, `--add-opens`, `BasicClassificationPerformanceEvaluator` y una muestra cada 10000 accidentes, que deja el tamaño en `results/memory/<run>.txt`. Las supervisadas siguen sin `--add-opens`: dan el tiempo y las métricas, y su columna de tamaño no se usa.
+
 - [ ] **Paso 1:** escribir `experiments.sh` con esas 30 corridas.
 - [ ] **Paso 2:** lanzar una corrida desde otra carpeta, por ejemplo `cd ~ && ".../final_project/experiments.sh" victims_majority`. Esperado: el mismo `.txt` que lanzándola desde `final_project/`.
 - [ ] **Paso 3:** lanzar todas. Comprobar dos cosas en cada `.txt`: que tiene la cabecera `learning evaluation instances` y que su última fila llega al número de filas del ARFF. Apuntar el tiempo total.
@@ -295,6 +297,12 @@ Secciones:
    - Cuántas alarmas da fuera de 2020.
    - Si el learner que reacciona recupera Kappa antes que el que no reacciona.
 6. **Variable extra.** Kappa con y sin `alcohol_any`, con HT y con ARF.
+
+**Detectores sobre la etiqueta (añadido el 2026-12-09).** En `victims` ningún `SingleClassifierDrift` salta en todo el stream: durante el confinamiento el error del clasificador baja, y los detectores de MOA solo avisan cuando el error sube. Para la sección 5 se decidió explicarlo con una figura de 2019–2021 (accidentes por día, tasa de víctimas y error mensual) y, además, pasar los mismos detectores sobre la etiqueta:
+
+- `java/LabelDetectors.java` lee un ARFF con `ArffFileStream` y le pasa a `ADWINChangeDetector`, `DDM` y `PageHinkleyDM`, con su configuración por defecto, la etiqueta `y` (para ver si sube la tasa de «sí») y `1 − y` (para ver si baja).
+- Escribe `detector,direction,row` en `results/drift/<target>_labels.csv`. `experiments.sh` lo compila en `classes/` y lo lanza con las corridas `victims_labels` y `ksi_labels`.
+- `src/moa_results.py` añade `read_label_detections(path, index)`, que pone la fecha a cada detección, y `period_means(values, index, freq)`, para las medias por semana o por mes.
 
 - [ ] **Paso 1:** escribir las secciones 1 a 6.
 - [ ] **Paso 2:** ejecutar `uv run jupyter nbconvert --to notebook --execute --inplace final_project.ipynb`. Esperado: termina sin errores y las figuras quedan en `figures/`.

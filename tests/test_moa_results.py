@@ -10,7 +10,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from moa_results import attach_dates, change_dates, class_metric, read_moa_output, read_predictions, stream_metrics
+from moa_results import (attach_dates, change_dates, class_metric, period_means, read_label_detections, read_moa_output,
+                         read_predictions, stream_metrics)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -153,3 +154,36 @@ def test_read_predictions_parses_moa_format(tmp_path):
     assert predictions["predicted"].tolist() == [0, 0, 1]
     assert predictions["actual"].tolist() == [0, 1, 1]
     assert predictions.index.tolist() == [1, 2, 3]  # 1-based, like stream_index.csv
+
+
+LABEL_DETECTIONS = "detector,direction,row\nDDM,fall,3\nADWINChangeDetector,rise,5\n"
+
+
+def test_read_label_detections_dates_the_instance_where_each_detector_fired(tmp_path):
+    index = make_index([1, 2, 3, 4, 5])
+    at = index.set_index("row")["timestamp"]
+    detections = read_label_detections(write(tmp_path, "labels.csv", LABEL_DETECTIONS), index)
+    assert list(detections.columns) == ["detector", "direction", "row", "timestamp"]
+    assert detections["timestamp"].tolist() == [at[3], at[5]]
+    assert detections["direction"].tolist() == ["fall", "rise"]
+
+
+def test_read_label_detections_fails_when_a_row_is_beyond_the_index(tmp_path):
+    with pytest.raises(ValueError, match="5"):
+        read_label_detections(write(tmp_path, "labels.csv", LABEL_DETECTIONS), make_index([1, 2, 3, 4]))
+
+
+def test_period_means_groups_instances_by_calendar_period():
+    index = pd.DataFrame({"row": [1, 2, 3, 4], "accident_id": list("abcd"),
+                          "timestamp": pd.to_datetime(["2020-01-01 08:00", "2020-01-31 23:00", "2020-02-01 00:30", "2020-02-03 12:00"])})
+    values = pd.Series([1, 0, 1, 1], index=[1, 2, 3, 4])
+    monthly = period_means(values, index, "MS")
+    assert monthly.index.tolist() == [pd.Timestamp("2020-01-01"), pd.Timestamp("2020-02-01")]
+    assert monthly["n"].tolist() == [2, 2]
+    assert monthly["mean"].tolist() == [0.5, 1.0]
+
+
+def test_reader_names_the_file_when_the_run_has_no_samples(tmp_path):
+    unfinished = write(tmp_path, "unfinished.txt", CLASSIFICATION_OUTPUT.split("learning evaluation instances")[0])
+    with pytest.raises(ValueError, match="unfinished.txt"):
+        read_moa_output(unfinished)

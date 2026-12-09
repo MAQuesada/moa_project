@@ -11,10 +11,24 @@
 #   ksi_uobag, ksi_smotebag              learners for the imbalanced KSI class
 #   victims_alcohol_ht, _arf             extra variable: alcohol_any
 #
+# Memory runs (<run>_memory): the same 30 configurations, measuring the model with the sizeof agent every
+# 10000 accidents. They are separate because, under Java 9+, the agent only sees inside java.util/java.lang
+# objects with --add-opens, and then measuring a large ensemble is far slower than training it: with a
+# sample every 500 accidents, ARF on victims went from 663 to 8252 CPU seconds and MOA counts that time as
+# evaluation time (measured 2026-12-09; the learning curves and predictions were identical). So the
+# supervised runs give the time and the memory runs give the model size. Without --add-opens the size
+# columns of the supervised runs are 4-36 times too small and are not used.
+#
+# Label detector runs (<target>_labels, Task 6): java/LabelDetectors.java feeds ADWIN, DDM and Page-Hinkley
+# the class label instead of the classifier error.
+#
 # Every learner uses its default configuration. MOA is deterministic with the default seeds, so each
 # configuration is run once. Runs are sequential so that the CPU times are comparable.
 #
-# Outputs: results/<target>/<run>.txt (TASK line + MOA's CSV) and results/<target>/<run>_predictions.csv.
+# Outputs:
+#   results/<target>/<run>.txt (TASK line + MOA's CSV) and results/<target>/<run>_predictions.csv
+#   results/memory/<run>.txt
+#   results/drift/<target>_labels.csv (+ .log)
 #
 # Usage: ./experiments.sh [run ...]   (no names = every run; existing results are kept unless named)
 # MOA_HOME points to the MOA 2024.07.0 binary (default: ../moa-release-2024.07.0 next to this folder).
@@ -34,6 +48,8 @@ fi
 
 EVALUATOR="(WindowClassificationPerformanceEvaluator -w 1000 -p -r -f)"
 SAMPLE_FREQUENCY=500
+MEMORY_SAMPLE_FREQUENCY=10000
+JAVA_OPENS="--add-opens java.base/java.util=ALL-UNNAMED --add-opens java.base/java.lang=ALL-UNNAMED"
 
 declare -a NAMES=() TARGETS=() LEARNERS=()
 add_run() { TARGETS+=("$1"); NAMES+=("$2"); LEARNERS+=("$3"); }
@@ -59,25 +75,56 @@ add_run victims_alcohol victims_alcohol_ht  "trees.HoeffdingTree"
 add_run victims_alcohol victims_alcohol_arf "meta.AdaptiveRandomForest"
 
 run_moa() {
-  local task="$1" output="$2"
+  local task="$1" output="$2" java_options="$3"
   echo "TASK: $task" > "$output"
-  java -cp "$MOA_LIB/*" -javaagent:"$MOA_LIB/sizeofag-1.1.0.jar" moa.DoTask "$task" >> "$output" 2>&1
+  # shellcheck disable=SC2086  # the options are several words on purpose
+  java $java_options -cp "$MOA_LIB/*" -javaagent:"$MOA_LIB/sizeofag-1.1.0.jar" moa.DoTask "$task" >> "$output" 2>&1
 }
 
 selected=("$@")
+wanted() { [[ ${#selected[@]} -eq 0 || " ${selected[*]} " =~ " $1 " ]]; }
+# Without names on the command line an existing complete output is kept.
+keep() { [[ ${#selected[@]} -eq 0 && -s "$1" ]] && grep -q "$2" "$1"; }
+
 for i in "${!NAMES[@]}"; do
   name="${NAMES[$i]}" target="${TARGETS[$i]}" learner="${LEARNERS[$i]}"
-  if [[ ${#selected[@]} -gt 0 && ! " ${selected[*]} " =~ " $name " ]]; then
-    continue
+  stream="(ArffFileStream -f data/streams/$target.arff)"
+
+  if wanted "$name"; then
+    output="results/$target/$name.txt"
+    predictions="results/$target/${name}_predictions.csv"
+    if keep "$output" "^learning evaluation instances"; then
+      echo "$name (kept)"
+    else
+      mkdir -p "results/$target"
+      rm -f "$predictions"  # MOA appends to the prediction file
+      echo "$name"
+      run_moa "EvaluatePrequential -l $learner -s $stream -e $EVALUATOR -f $SAMPLE_FREQUENCY -o $predictions" "$output" ""
+    fi
   fi
-  output="results/$target/$name.txt"
-  predictions="results/$target/${name}_predictions.csv"
-  if [[ ${#selected[@]} -eq 0 && -s "$output" ]] && grep -q "^learning evaluation instances" "$output"; then
+
+  if wanted "${name}_memory"; then
+    output="results/memory/$name.txt"
+    if keep "$output" "^learning evaluation instances"; then
+      echo "${name}_memory (kept)"
+    else
+      mkdir -p results/memory
+      echo "${name}_memory"
+      run_moa "EvaluatePrequential -l $learner -s $stream -e BasicClassificationPerformanceEvaluator -f $MEMORY_SAMPLE_FREQUENCY" "$output" "$JAVA_OPENS"
+    fi
+  fi
+done
+
+for target in victims ksi; do
+  name="${target}_labels"
+  wanted "$name" || continue
+  output="results/drift/$name.csv"
+  if keep "$output" "^detector,direction,row"; then
     echo "$name (kept)"
     continue
   fi
-  mkdir -p "results/$target"
-  rm -f "$predictions"  # MOA appends to the prediction file
+  mkdir -p classes results/drift
+  javac -cp "$MOA_LIB/*" -d classes java/LabelDetectors.java
   echo "$name"
-  run_moa "EvaluatePrequential -l $learner -s (ArffFileStream -f data/streams/$target.arff) -e $EVALUATOR -f $SAMPLE_FREQUENCY -o $predictions" "$output"
+  java -cp "classes:$MOA_LIB/*" LabelDetectors "data/streams/$target.arff" "$output" 2> "results/drift/$name.log"
 done

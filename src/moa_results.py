@@ -13,10 +13,13 @@ CLASS_METRICS = ("Precision", "Recall", "F1 Score")
 def read_moa_output(path: Path) -> pd.DataFrame:
     """Return the CSV samples of a MOA run, skipping the TASK line, banner, progress and warning lines.
 
-    MOA writes ``?`` for metrics that are undefined in a window; they become NaN.
+    MOA writes ``?`` for metrics that are undefined in a window; they become NaN. A run that is still going or
+    that failed has no header yet, and raises ValueError.
     """
     lines = Path(path).read_text().splitlines()
-    header_at = next(i for i, line in enumerate(lines) if line.startswith(INSTANCES))
+    header_at = next((i for i, line in enumerate(lines) if line.startswith(INSTANCES)), None)
+    if header_at is None:
+        raise ValueError(f"{path} has no MOA samples: the run is unfinished or failed")
     header = lines[header_at]
     n_fields = header.count(",") + 1
     rows = [line for line in lines[header_at + 1:] if line[:1].isdigit() and line.count(",") + 1 == n_fields]
@@ -101,3 +104,26 @@ def read_predictions(path: Path) -> pd.DataFrame:
     predictions = pd.read_csv(path, header=None, names=["predicted", "actual"])
     predictions.index = range(1, len(predictions) + 1)
     return predictions
+
+
+def read_label_detections(path: Path, index: pd.DataFrame) -> pd.DataFrame:
+    """Output of java/LabelDetectors.java (``detector, direction, row``) with the date of the instance at ``row``.
+
+    ``direction`` is ``rise`` when the rate of "yes" went up and ``fall`` when it went down.
+    """
+    detections = pd.read_csv(path)
+    timestamps = pd.to_datetime(index.set_index("row")["timestamp"])
+    beyond = detections.loc[~detections["row"].isin(timestamps.index), "row"]
+    if not beyond.empty:
+        raise ValueError(f"detections at rows {beyond.tolist()[:5]} are not in the stream index")
+    return detections.assign(timestamp=detections["row"].map(timestamps).to_numpy())
+
+
+def period_means(values: pd.Series, index: pd.DataFrame, freq: str) -> pd.DataFrame:
+    """Count (``n``) and mean of a per-instance series, indexed by stream row, per calendar period.
+
+    ``freq`` is a pandas frequency such as ``"W"`` or ``"MS"``; the result is indexed by the period label.
+    """
+    timestamps = pd.to_datetime(index.set_index("row")["timestamp"])
+    dated = pd.Series(values.to_numpy(), index=values.index.map(timestamps))
+    return dated.resample(freq).agg(["size", "mean"]).rename(columns={"size": "n"})
