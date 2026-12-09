@@ -5,11 +5,14 @@ drift one from the lab 7 run ../session7/results/ex4_scd_nb.txt (SingleClassifie
 """
 
 import math
+from pathlib import Path
 
 import pandas as pd
 import pytest
 
-from moa_results import attach_dates, change_dates, class_metric, read_moa_output, read_predictions
+from moa_results import attach_dates, change_dates, class_metric, read_moa_output, read_predictions, stream_metrics
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 CLASSIFICATION_OUTPUT = """\
 TASK: EvaluatePrequential -l functions.MajorityClass -s (ArffFileStream -f data/streams/victims.arff) -e (WindowClassificationPerformanceEvaluator -w 1000 -p -r -f) -f 500 -o results/victims/victims_majority_predictions.csv
@@ -69,24 +72,35 @@ def test_reader_turns_question_marks_into_missing_values(tmp_path):
 
 def test_attach_dates_maps_instance_count_to_timestamp(tmp_path):
     samples = read_moa_output(write(tmp_path, "run.txt", CLASSIFICATION_OUTPUT))
-    dated = attach_dates(samples, make_index([500, 1000, 1500]))
-    assert dated["timestamp"].tolist() == [pd.Timestamp("2020-01-01 00:00"), pd.Timestamp("2020-01-01 01:00"),
-                                           pd.Timestamp("2020-01-01 02:00")]
+    index = make_index(list(range(1, 1501)))
+    dated = attach_dates(samples, index)
+    at = index.set_index("row")["timestamp"]
+    assert dated["timestamp"].tolist() == [at[500], at[1000], at[1500]]
     assert len(dated) == 3
+
+
+def test_attach_dates_gives_the_first_accident_of_each_sampling_interval(tmp_path):
+    samples = read_moa_output(write(tmp_path, "run.txt", CLASSIFICATION_OUTPUT))
+    index = make_index(list(range(1, 1501)))
+    at = index.set_index("row")["timestamp"]
+    assert attach_dates(samples, index)["interval_start"].tolist() == [at[1], at[501], at[1001]]
 
 
 def test_attach_dates_fails_when_a_sample_is_beyond_the_index(tmp_path):
     samples = read_moa_output(write(tmp_path, "run.txt", CLASSIFICATION_OUTPUT))
     with pytest.raises(ValueError, match="1500"):
-        attach_dates(samples, make_index([500, 1000]))
+        attach_dates(samples, make_index(list(range(1, 1001))))
 
 
 def test_change_dates_keeps_only_positive_counts(tmp_path):
     samples = read_moa_output(write(tmp_path, "drift.txt", DRIFT_OUTPUT))
-    changes = change_dates(attach_dates(samples, make_index([185000, 190000, 195000, 200000])))
+    index = make_index(list(range(1, 200001)))
+    at = index.set_index("row")["timestamp"]
+    changes = change_dates(attach_dates(samples, index))
     assert changes["n_changes"].tolist() == [7, 7, 1]
-    assert changes["timestamp"].iloc[0] == pd.Timestamp("2020-01-01 01:00")
-    assert list(changes.columns) == ["timestamp", "n_changes"]
+    assert changes["timestamp"].iloc[0] == at[190000]
+    assert changes["interval_start"].iloc[0] == at[185001]  # the change happened somewhere in this interval
+    assert list(changes.columns) == ["interval_start", "timestamp", "n_changes"]
 
 
 def test_class_metric_reads_yes_column(tmp_path):
@@ -100,6 +114,38 @@ def test_class_metric_rejects_unknown_metric_names(tmp_path):
     samples = read_moa_output(write(tmp_path, "run.txt", CLASSIFICATION_OUTPUT))
     with pytest.raises(ValueError, match="F1"):
         class_metric(samples, "F1", 1)
+
+
+def test_stream_metrics_on_a_hand_computed_sequence():
+    predictions = pd.DataFrame({"predicted": [1, 0, 0, 1, 1, 0], "actual": [1, 0, 1, 1, 0, 0]})
+    metrics = stream_metrics(predictions)
+    assert metrics["accuracy"] == pytest.approx(100 * 4 / 6)
+    assert metrics["kappa"] == pytest.approx(100 / 3)         # chance agreement 0.5
+    assert metrics["kappa_temporal"] == pytest.approx(50.0)   # previous label right 2/6 times (first compared with 0)
+    assert metrics["kappa_m"] == pytest.approx(60.0)          # majority-so-far right 1/6 times
+    assert metrics["precision_yes"] == pytest.approx(100 * 2 / 3)
+    assert metrics["recall_yes"] == pytest.approx(100 * 2 / 3)
+    assert metrics["f1_yes"] == pytest.approx(100 * 2 / 3)
+
+
+def test_stream_metrics_precision_is_missing_without_yes_predictions():
+    metrics = stream_metrics(pd.DataFrame({"predicted": [0, 0, 0], "actual": [0, 1, 0]}))
+    assert math.isnan(metrics["precision_yes"])
+    assert metrics["recall_yes"] == 0.0
+
+
+@pytest.mark.skipif(not (PROJECT_ROOT / "results/victims/victims_ht_predictions.csv").exists(),
+                    reason="needs the versioned MOA results")
+def test_stream_metrics_match_moa_cumulative_evaluator():
+    # Reference: EvaluatePrequential HT on victims.arff with BasicClassificationPerformanceEvaluator -p -r -f
+    metrics = stream_metrics(read_predictions(PROJECT_ROOT / "results/victims/victims_ht_predictions.csv"))
+    assert metrics["accuracy"] == pytest.approx(77.22166538666806)
+    assert metrics["kappa"] == pytest.approx(53.53453071699934)
+    assert metrics["kappa_temporal"] == pytest.approx(53.23686214775325)
+    assert metrics["kappa_m"] == pytest.approx(49.344333478072095)
+    assert metrics["precision_yes"] == pytest.approx(77.53974408685536)
+    assert metrics["recall_yes"] == pytest.approx(69.46591402518453)
+    assert metrics["f1_yes"] == pytest.approx(73.28111401218452)
 
 
 def test_read_predictions_parses_moa_format(tmp_path):

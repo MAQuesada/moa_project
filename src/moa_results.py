@@ -3,6 +3,7 @@
 import io
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 INSTANCES = "learning evaluation instances"
@@ -25,22 +26,34 @@ def read_moa_output(path: Path) -> pd.DataFrame:
 
 
 def attach_dates(samples: pd.DataFrame, index: pd.DataFrame) -> pd.DataFrame:
-    """Add the timestamp of the accident at position ``learning evaluation instances`` (1-based) of the stream."""
+    """Add the dates of each sampling interval.
+
+    ``timestamp`` is the accident at position ``learning evaluation instances`` (1-based) of the stream, the
+    last one the sample covers; ``interval_start`` is the first accident after the previous sample.
+    """
     timestamps = pd.to_datetime(index.set_index("row")["timestamp"])
     instances = samples[INSTANCES].astype(int)
     beyond = instances[~instances.isin(timestamps.index)]
     if not beyond.empty:
         raise ValueError(f"samples at instances {beyond.tolist()[:5]} are not in the stream index")
-    return samples.assign(timestamp=instances.map(timestamps).to_numpy())
+    first_rows = instances.shift(1, fill_value=0) + 1
+    return samples.assign(interval_start=first_rows.map(timestamps).to_numpy(),
+                          timestamp=instances.map(timestamps).to_numpy())
 
 
 def change_dates(samples: pd.DataFrame, column: str = "Change detected") -> pd.DataFrame:
-    """Samples where the detector fired, with how many changes it reported in that sampling interval.
+    """Sampling intervals in which the detector fired, with how many changes it reported in each.
 
-    MOA's ``Change detected`` counts the changes since the previous sample; it is not cumulative.
+    MOA's ``Change detected`` counts the changes since the previous sample; it is not cumulative. The
+    detection happened somewhere between ``interval_start`` and ``timestamp``: with a sample every 500
+    accidents that is about 9 days, but up to 55 days during the 2020 lockdown, when few accidents happened.
     """
     fired = samples.loc[samples[column] > 0]
-    return pd.DataFrame({"timestamp": fired["timestamp"], "n_changes": fired[column].astype(int)}).reset_index(drop=True)
+    return pd.DataFrame({
+        "interval_start": fired["interval_start"],
+        "timestamp": fired["timestamp"],
+        "n_changes": fired[column].astype(int),
+    }).reset_index(drop=True)
 
 
 def class_metric(samples: pd.DataFrame, metric: str, class_index: int) -> pd.Series:
@@ -48,6 +61,39 @@ def class_metric(samples: pd.DataFrame, metric: str, class_index: int) -> pd.Ser
     if metric not in CLASS_METRICS:
         raise ValueError(f"metric must be one of {CLASS_METRICS}, got {metric!r}")
     return samples[f"{metric} for class {class_index} (percent)"]
+
+
+def stream_metrics(predictions: pd.DataFrame) -> pd.Series:
+    """Whole-stream metrics (percent) from the ``predicted, actual`` pairs of a run, as MOA's cumulative
+    ``BasicClassificationPerformanceEvaluator`` computes them.
+
+    The ``.txt`` samples come from a 1000-accident window, so their last row only describes the end of the
+    stream. Kappa temporal compares with predicting the previous label (0 before the first instance) and
+    Kappa M with predicting the majority class seen so far; precision, recall and F1 are for class 1 ("yes"),
+    and precision is NaN when "yes" is never predicted, as MOA's ``?``.
+    """
+    predicted = predictions["predicted"].to_numpy()
+    actual = predictions["actual"].to_numpy()
+    accuracy = (predicted == actual).mean()
+    chance = sum((predicted == k).mean() * (actual == k).mean() for k in (0, 1))
+    no_change = (np.concatenate([[0], actual[:-1]]) == actual).mean()
+    seen_yes = np.concatenate([[0], np.cumsum(actual)[:-1]])
+    seen = np.arange(len(actual))
+    majority_so_far = (seen_yes > seen - seen_yes).astype(int)  # ties go to class 0, like argmax
+    majority = (majority_so_far == actual).mean()
+    true_yes = ((predicted == 1) & (actual == 1)).sum()
+    precision = true_yes / (predicted == 1).sum() if (predicted == 1).any() else np.nan
+    recall = true_yes / (actual == 1).sum() if (actual == 1).any() else np.nan
+    f1 = 2 * precision * recall / (precision + recall) if precision + recall > 0 else np.nan
+    return 100 * pd.Series({
+        "accuracy": accuracy,
+        "kappa": (accuracy - chance) / (1 - chance),
+        "kappa_temporal": (accuracy - no_change) / (1 - no_change),
+        "kappa_m": (accuracy - majority) / (1 - majority),
+        "precision_yes": precision,
+        "recall_yes": recall,
+        "f1_yes": f1,
+    })
 
 
 def read_predictions(path: Path) -> pd.DataFrame:
