@@ -56,11 +56,12 @@ uv run pytest -q                                   # tests
 uv run jupyter nbconvert --to notebook --execute --inplace final_project.ipynb   # notebook + figures/
 ```
 
-**Experimentos.** `experiments.sh` lanza tres grupos de corridas:
+**Experimentos.** `experiments.sh` lanza cuatro grupos de corridas:
 
 - **Supervisadas** (30): cada una deja en `results/<target>/` el fichero `<run>.txt` con las muestras y `<run>_predictions.csv` con la predicción de cada accidente. De aquí salen las métricas y el tiempo.
 - **Memoria** (`<run>_memory`, otras 30): las mismas configuraciones, midiendo el tamaño del modelo cada 10000 accidentes, en `results/memory/`. Van aparte porque, con Java 21, medir bien el modelo exige `--add-opens`, y medir un conjunto grande cada 500 accidentes cuesta más que entrenarlo: MOA lo sumaría al tiempo.
 - **Detectores sobre la etiqueta** (`victims_labels`, `ksi_labels`): compilan `java/LabelDetectors.java` en `classes/` y dejan en `results/drift/` dónde saltan ADWIN, DDM y Page-Hinkley. Tardan segundos.
+- **Clustering** (`clustream_default`, `clustream_horizon5000`, `denstream_default`, `denstream_eps03`): `EvaluateClustering` sobre las coordenadas de los accidentes, con el SSQ, la silueta y el número de clusters cada 1000 accidentes, en `results/clustering/`. Tardan segundos.
 
 Más detalles:
 
@@ -85,5 +86,6 @@ Más detalles:
 | 4. Experimentos supervisados en MOA | Hecha: 30 corridas en `results/`, todas llegan a 153646 instancias |
 | 5. Lectura de resultados con fechas | Hecha: `src/moa_results.py` |
 | 6. Notebook, parte supervisada y cambios | Hecha: secciones 1–6 de `final_project.ipynb`, con los detectores también sobre la etiqueta |
-| 7–8. Clustering y puntos negros | Pendiente |
+| 7. Clustering con métricas en MOA | Hecha: 4 corridas en `results/clustering/` |
+| 8. Puntos negros a lo largo del tiempo | Pendiente |
 | 9. Conclusiones y entrega | Pendiente |

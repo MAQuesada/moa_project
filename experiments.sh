@@ -22,13 +22,28 @@
 # Label detector runs (<target>_labels, Task 6): java/LabelDetectors.java feeds ADWIN, DDM and Page-Hinkley
 # the class label instead of the classifier error.
 #
-# Every learner uses its default configuration. MOA is deterministic with the default seeds, so each
-# configuration is run once. Runs are sequential so that the CPU times are comparable.
+# Clustering runs (Task 7): EvaluateClustering on the accident coordinates (km) with the internal metrics SSQ
+# and silhouette, since there is no reference class, plus the general group (-g) for the number of clusters;
+# its other columns compare against the constant class and are not used. FileStream evaluates every 1000
+# instances, so each output has 153 rows for the 153605 accidents with coordinates; the last 605 are not
+# evaluated.
+#
+#   clustream_default        CluStream with -M: without it the macro step is k-means with k = number of
+#                            classes = 1, and the silhouette is 1.0 in every row
+#   clustream_horizon5000    horizon of 5000 accidents (~3 months) instead of 1000
+#   denstream_default        DenStream (WithDBSCAN) with its defaults: epsilon 0.02 assumes data scaled to 0-1
+#   denstream_eps03          epsilon 0.3 km
+#
+# Every learner uses its default configuration, except in the two tuned clustering runs. MOA is deterministic
+# with the default seeds, so each configuration is run once. Runs are sequential so that the CPU times are
+# comparable.
 #
 # Outputs:
 #   results/<target>/<run>.txt (TASK line + MOA's CSV) and results/<target>/<run>_predictions.csv
 #   results/memory/<run>.txt
 #   results/drift/<target>_labels.csv (+ .log)
+#   results/clustering/<run>.csv (Nr;Event;...;numCluster;numClasses;SSQ;SilhCoeff;) + <run>.log (TASK line +
+#   MOA's console)
 #
 # Usage: ./experiments.sh [run ...]   (no names = every run; existing results are kept unless named)
 # MOA_HOME points to the MOA 2024.07.0 binary (default: ../moa-release-2024.07.0 next to this folder).
@@ -136,6 +151,35 @@ for target in victims ksi; do
   javac -cp "$MOA_LIB/*" -d classes java/LabelDetectors.java
   echo "$name"
   java -cp "classes:$MOA_LIB/*" LabelDetectors "data/streams/$target.arff" "$output" 2> "results/drift/$name.log"
+done
+
+declare -a CLUSTERING_NAMES=() CLUSTERERS=()
+add_clustering() { CLUSTERING_NAMES+=("$1"); CLUSTERERS+=("$2"); }
+add_clustering clustream_default     "(clustream.Clustream -M)"
+add_clustering clustream_horizon5000 "(clustream.Clustream -h 5000 -M)"
+add_clustering denstream_default     "denstream.WithDBSCAN"
+add_clustering denstream_eps03       "(denstream.WithDBSCAN -e 0.3)"
+
+for i in "${!CLUSTERING_NAMES[@]}"; do
+  name="${CLUSTERING_NAMES[$i]}"
+  wanted "$name" || continue
+  output="results/clustering/$name.csv"
+  log="results/clustering/$name.log"
+  if keep "$log" "^Task completed"; then
+    echo "$name (kept)"
+    continue
+  fi
+  mkdir -p results/clustering
+  rm -f "$output"  # EvaluateClustering appends to its dump file
+  task="EvaluateClustering -l ${CLUSTERERS[$i]} -s (FileStream -f data/streams/coordinates.arff) -i -1 -g -q -h -d $output"
+  echo "$name"
+  echo "TASK: $task" > "$log"
+  # EvaluateClustering writes its results only to the dump file (-d); the console goes to the log.
+  java -cp "$MOA_LIB/*" moa.DoTask "$task" >> "$log" 2>&1 || true
+  if ! grep -q "^Task completed" "$log" || ! grep -q "^Nr;Event;.*numCluster;.*SSQ;SilhCoeff;$" "$output" 2>/dev/null; then
+    echo "FAILED: $output is missing or incomplete (the reason is at the end of $log)" >&2
+    FAILED+=("$output")
+  fi
 done
 
 if [[ ${#FAILED[@]} -gt 0 ]]; then

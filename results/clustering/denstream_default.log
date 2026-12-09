@@ -1,0 +1,82 @@
+TASK: EvaluateClustering -l denstream.WithDBSCAN -s (FileStream -f data/streams/coordinates.arff) -i -1 -g -q -h -d results/clustering/denstream_default.csv
+
+{M}assive {O}nline {A}nalysis
+Version:  24.07 July 2024
+Copyright: (C) 2007-2024 University of Waikato, Hamilton, New Zealand
+Web: http://moa.cms.waikato.ac.nz/
+
+- 0.00s [running] Doing task EvaluateClustering...                             microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+\ 1.00s [running] Doing task EvaluateClustering...                             microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+microclusters which are not clustered:: 0
+                                                                               
+Task completed in 1.07s (CPU time)
+
+EvaluateClustering does not support custom output file (> [filename]).
+Check out the dump file to see the results (if you haven't specified, dumpClustering.csv by default).
