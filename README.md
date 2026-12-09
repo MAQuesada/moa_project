@@ -53,15 +53,25 @@ uv run python src/download_data.py --years 2019-2026   # data/raw/<year>/acciden
 uv run python src/build_streams.py                # data/streams/*.arff + index files (153646 accidents)
 uv run pytest -q                                   # tests
 ./experiments.sh                                   # MOA runs -> results/ (only the missing ones; see below)
+uv run jupyter nbconvert --to notebook --execute --inplace final_project.ipynb   # notebook + figures/
 ```
 
-**Experimentos.** `experiments.sh` lanza las 30 corridas supervisadas de MOA.
+**Experimentos.** `experiments.sh` lanza tres grupos de corridas:
 
-- Cada corrida deja dos ficheros en `results/<target>/`: `<run>.txt` con las muestras y `<run>_predictions.csv` con la predicción de cada accidente.
+- **Supervisadas** (30): cada una deja en `results/<target>/` el fichero `<run>.txt` con las muestras y `<run>_predictions.csv` con la predicción de cada accidente. De aquí salen las métricas y el tiempo.
+- **Memoria** (`<run>_memory`, otras 30): las mismas configuraciones, midiendo el tamaño del modelo cada 10000 accidentes, en `results/memory/`. Van aparte porque, con Java 21, medir bien el modelo exige `--add-opens`, y medir un conjunto grande cada 500 accidentes cuesta más que entrenarlo: MOA lo sumaría al tiempo.
+- **Detectores sobre la etiqueta** (`victims_labels`, `ksi_labels`): compilan `java/LabelDetectors.java` en `classes/` y dejan en `results/drift/` dónde saltan ADWIN, DDM y Page-Hinkley. Tardan segundos.
+
+Más detalles:
+
 - `results/` sí está versionado, así que no hace falta repetirlas. El script se salta las que ya tienen resultado.
-- Para repetir una corrida concreta: `./experiments.sh victims_ht`.
-- Todas juntas tardan unos 70 minutos (medido el 2026-12-08). Casi todo ese tiempo se lo llevan cinco: SMOTE Bagging (24 min), Under-Over Bagging (17 min) y las tres de Adaptive Random Forest (11 min cada una). El resto tardan segundos.
+- Para repetir una corrida concreta: `./experiments.sh victims_ht` (o `victims_ht_memory`, `victims_labels`).
+- Las supervisadas tardan unos 70 minutos en total (medido el 2026-12-08). Casi todo ese tiempo se lo llevan cinco: SMOTE Bagging (24 min), Under-Over Bagging (17 min) y las tres de Adaptive Random Forest (11 min cada una). El resto tardan segundos. Las de memoria tardan unos 170 minutos más (medido el 2026-12-09), 100 de ellos en SMOTE Bagging.
+- Las de memoria necesitan mucha RAM: se lanzan con 24 GB de heap, porque medir los 1000 árboles de SMOTE Bagging no cabe en los 9 GB por defecto. En un ordenador con menos memoria: `MEMORY_HEAP=12g ./experiments.sh`, y si alguna falla, sus resultados ya están en `results/memory/`.
+- MOA termina bien aunque su tarea falle, así que el script comprueba cada salida: si una corrida no tiene muestras, escribe `FAILED` y termina con error.
 - Si MOA no está al lado del repositorio: `MOA_HOME=/ruta/a/moa-release-2024.07.0 ./experiments.sh`.
+
+**Notebook.** `final_project.ipynb` lee `results/` y `data/streams/`, no lanza MOA, y guarda las figuras en `figures/`. El comando de arriba lo ejecuta entero desde la terminal en unos 10 segundos (medido el 2026-12-09); para verlo basta con abrir el `.ipynb` en cualquier visor de notebooks.
 
 `data/` no se versiona: cada uno la regenera con los comandos de arriba. Los streams salen en `data/streams/`. Hay tres ARFF de clasificación (`victims`, `ksi` y `victims_alcohol`) y uno de coordenadas para el clustering, cada uno con un índice que da la fecha de cada instancia. El fichero de 2026 que hay en el portal cambia cada mes. Para que los resultados coincidan, el stream se corta el 2026-09-30.
 
@@ -74,6 +84,6 @@ uv run pytest -q                                   # tests
 | 3. ARFF para MOA | Hecha: MOA lee los 153646 accidentes |
 | 4. Experimentos supervisados en MOA | Hecha: 30 corridas en `results/`, todas llegan a 153646 instancias |
 | 5. Lectura de resultados con fechas | Hecha: `src/moa_results.py` |
-| 6. Notebook, parte supervisada y cambios | Pendiente |
+| 6. Notebook, parte supervisada y cambios | Hecha: secciones 1–6 de `final_project.ipynb`, con los detectores también sobre la etiqueta |
 | 7–8. Clustering y puntos negros | Pendiente |
 | 9. Conclusiones y entrega | Pendiente |
