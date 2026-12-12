@@ -52,8 +52,10 @@
 #   MOA's console)
 #   results/hotspots/<run>.csv (snapshot,instances,cluster,x_km,y_km,radius_km,weight) + <run>.log
 #
-# Usage: ./experiments.sh [run ...]   (no names = every run; existing results are kept unless named)
-# MOA_HOME points to the MOA 2024.07.0 binary (default: ../moa-release-2024.07.0 next to this folder).
+# Usage: ./experiments.sh [run ...]   (no names = every run; existing results are kept unless named; an unknown
+# name stops the script with exit code 2)
+# MOA_HOME points to the MOA 2024.07.0 binary (default: ../moa-release-2024.07.0 next to this folder; a relative
+# path is taken from this folder). SUPERVISED_HEAP and MEMORY_HEAP set the Java heap of the supervised and memory runs.
 
 set -euo pipefail
 
@@ -63,11 +65,6 @@ MOA_LIB="$MOA_HOME/lib"
 # MOA splits the task string on spaces, so every path inside a task is relative to this folder.
 cd "$SCRIPT_DIR"
 
-if [[ ! -f "$MOA_LIB/moa.jar" ]]; then
-  echo "MOA not found in $MOA_HOME (set MOA_HOME to the moa-release-2024.07.0 folder)" >&2
-  exit 1
-fi
-
 EVALUATOR="(WindowClassificationPerformanceEvaluator -w 1000 -p -r -f)"
 SAMPLE_FREQUENCY=500
 MEMORY_SAMPLE_FREQUENCY=10000
@@ -75,6 +72,8 @@ JAVA_OPENS="--add-opens java.base/java.util=ALL-UNNAMED --add-opens java.base/ja
 # The sizeof agent keeps every object it visits, so measuring the 1000 trees of the imbalanced learners needs a
 # large heap: SMOTE Bagging ran out of the default 9 GB on 2026-12-09. MEMORY_HEAP overrides the 24g.
 MEMORY_JAVA_OPTIONS="$JAVA_OPENS -Xmx${MEMORY_HEAP:-24g}"
+# The supervised runs use Java's default heap (a quarter of the RAM) unless SUPERVISED_HEAP sets one, e.g. 8g.
+SUPERVISED_JAVA_OPTIONS="${SUPERVISED_HEAP:+-Xmx$SUPERVISED_HEAP}"
 declare -a FAILED=()
 
 declare -a NAMES=() TARGETS=() LEARNERS=()
@@ -100,14 +99,50 @@ add_run ksi ksi_smotebag "meta.imbalanced.OnlineSMOTEBagging"
 add_run victims_alcohol victims_alcohol_ht  "trees.HoeffdingTree"
 add_run victims_alcohol victims_alcohol_arf "meta.AdaptiveRandomForest"
 
+declare -a CLUSTERING_NAMES=() CLUSTERERS=()
+add_clustering() { CLUSTERING_NAMES+=("$1"); CLUSTERERS+=("$2"); }
+add_clustering clustream_default     "(clustream.Clustream -M)"
+add_clustering clustream_horizon5000 "(clustream.Clustream -h 5000 -M)"
+add_clustering denstream_default     "denstream.WithDBSCAN"
+add_clustering denstream_eps03       "(denstream.WithDBSCAN -e 0.3)"
+LABEL_NAMES=(victims_labels ksi_labels)
+HOTSPOT_NAMES=(clustream_hotspots denstream_hotspots)
+
+# A misspelt name would otherwise match nothing and the script would end without running anything.
+KNOWN_NAMES=("${NAMES[@]}" "${LABEL_NAMES[@]}" "${CLUSTERING_NAMES[@]}" "${HOTSPOT_NAMES[@]}")
+for name in "${NAMES[@]}"; do KNOWN_NAMES+=("${name}_memory"); done
+for name in "$@"; do
+  if [[ ! " ${KNOWN_NAMES[*]} " =~ " $name " ]]; then
+    echo "Unknown run: $name (the run names are listed at the top of experiments.sh)" >&2
+    exit 2
+  fi
+done
+
+if [[ ! -f "$MOA_LIB/moa.jar" ]]; then
+  echo "MOA not found in $MOA_HOME (set MOA_HOME to the moa-release-2024.07.0 folder)" >&2
+  exit 1
+fi
+if [[ ! -f data/streams/stream_index.csv ]]; then
+  echo "data/streams/ not found (build it with: uv run python src/build_streams.py)" >&2
+  exit 1
+fi
+STREAM_LENGTH=$(( $(wc -l < data/streams/stream_index.csv) - 1 ))
+
+# MOA exits with 0 even when the task fails, and a run that dies half way (out of memory, for instance) still has
+# its first samples, so a run counts as done only if its last sample is the last instance of the stream.
+finished() {
+  local last
+  last=$(tail -n 1 "$1" | cut -d, -f1)
+  [[ "${last%.0}" == "$STREAM_LENGTH" ]]
+}
+
 run_moa() {
   local task="$1" output="$2" java_options="$3"
   echo "TASK: $task" > "$output"
   # shellcheck disable=SC2086  # the options are several words on purpose
   java $java_options -cp "$MOA_LIB/*" -javaagent:"$MOA_LIB/sizeofag-1.1.0.jar" moa.DoTask "$task" >> "$output" 2>&1 || true
-  # MOA exits with 0 even when the task fails, so a run counts as done only if its samples are in the output.
-  if ! grep -q "^learning evaluation instances" "$output"; then
-    echo "FAILED: $output has no samples (the reason is at the end of the file)" >&2
+  if ! finished "$output"; then
+    echo "FAILED: $output does not reach instance $STREAM_LENGTH (the reason is at the end of the file)" >&2
     FAILED+=("$output")
   fi
 }
@@ -116,6 +151,7 @@ selected=("$@")
 wanted() { [[ ${#selected[@]} -eq 0 || " ${selected[*]} " =~ " $1 " ]]; }
 # Without names on the command line an existing complete output is kept.
 keep() { [[ ${#selected[@]} -eq 0 && -s "$1" ]] && grep -q "$2" "$1"; }
+keep_finished() { [[ ${#selected[@]} -eq 0 && -s "$1" ]] && finished "$1"; }
 
 for i in "${!NAMES[@]}"; do
   name="${NAMES[$i]}" target="${TARGETS[$i]}" learner="${LEARNERS[$i]}"
@@ -124,19 +160,20 @@ for i in "${!NAMES[@]}"; do
   if wanted "$name"; then
     output="results/$target/$name.txt"
     predictions="results/$target/${name}_predictions.csv"
-    if keep "$output" "^learning evaluation instances"; then
+    if keep_finished "$output"; then
       echo "$name (kept)"
     else
       mkdir -p "results/$target"
       rm -f "$predictions"  # MOA appends to the prediction file
       echo "$name"
-      run_moa "EvaluatePrequential -l $learner -s $stream -e $EVALUATOR -f $SAMPLE_FREQUENCY -o $predictions" "$output" ""
+      run_moa "EvaluatePrequential -l $learner -s $stream -e $EVALUATOR -f $SAMPLE_FREQUENCY -o $predictions" "$output" \
+        "$SUPERVISED_JAVA_OPTIONS"
     fi
   fi
 
   if wanted "${name}_memory"; then
     output="results/memory/$name.txt"
-    if keep "$output" "^learning evaluation instances"; then
+    if keep_finished "$output"; then
       echo "${name}_memory (kept)"
     else
       mkdir -p results/memory
@@ -146,8 +183,8 @@ for i in "${!NAMES[@]}"; do
   fi
 done
 
-for target in victims ksi; do
-  name="${target}_labels"
+for name in "${LABEL_NAMES[@]}"; do
+  target="${name%_labels}"
   wanted "$name" || continue
   output="results/drift/$name.csv"
   if keep "$output" "^detector,direction,row"; then
@@ -159,13 +196,6 @@ for target in victims ksi; do
   echo "$name"
   java -cp "classes:$MOA_LIB/*" LabelDetectors "data/streams/$target.arff" "$output" 2> "results/drift/$name.log"
 done
-
-declare -a CLUSTERING_NAMES=() CLUSTERERS=()
-add_clustering() { CLUSTERING_NAMES+=("$1"); CLUSTERERS+=("$2"); }
-add_clustering clustream_default     "(clustream.Clustream -M)"
-add_clustering clustream_horizon5000 "(clustream.Clustream -h 5000 -M)"
-add_clustering denstream_default     "denstream.WithDBSCAN"
-add_clustering denstream_eps03       "(denstream.WithDBSCAN -e 0.3)"
 
 for i in "${!CLUSTERING_NAMES[@]}"; do
   name="${CLUSTERING_NAMES[$i]}"
@@ -190,7 +220,7 @@ for i in "${!CLUSTERING_NAMES[@]}"; do
 done
 
 SNAPSHOT_EVERY=2000
-for name in clustream_hotspots denstream_hotspots; do
+for name in "${HOTSPOT_NAMES[@]}"; do
   wanted "$name" || continue
   [[ $name == clustream_hotspots ]] && clusterer="clustream.Clustream -h 5000" || clusterer="denstream.WithDBSCAN -e 0.3"
   output="results/hotspots/$name.csv"
