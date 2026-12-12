@@ -90,4 +90,4 @@ More details:
 | 6. Notebook, supervised part and changes | Done: sections 1–6 of `final_project.ipynb`, with the detectors also on the label |
 | 7. Clustering with metrics in MOA | Done: 4 runs in `results/clustering/` |
 | 8. Hotspots over time | Done: `java/HotspotSnapshots.java`, `src/hotspots.py` and section 7 of `final_project.ipynb` |
-| 9. Conclusions and delivery | Done: `report.md`, `report.pdf` and section 8 of the notebook. A clean reproduction from empty `data/` and `results/` folders is still to be run |
+| 9. Conclusions and delivery | Done: `report.md`, `report.pdf` and section 8 of the notebook |
