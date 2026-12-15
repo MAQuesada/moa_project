@@ -161,7 +161,7 @@ Se observa que la tasa de víctimas baja año a año, del 48.75 % en 2019 al 40.
 
 En cuanto a los vehículos, los accidentes con bici pasan del 3.63 % en 2019 al 6.21 % en 2026, y los de VMP del 0.32 % en 2019 a un máximo del 3.48 % en 2023, para bajar después al 2.30 % en 2026. En la curva mensual, la bici alcanza el 15.37 % en mayo de 2020 y el VMP un máximo del 5.24 % en agosto de 2024. Este pico de la bici se debe tanto a la caída del total como a un aumento de los accidentes con bici, ya que mayo de 2020 tuvo 107 accidentes con bici de 696, frente a 76 de 1880 en mayo de 2019.
 
-En conjunto, la figura muestra que el flujo combina un cambio gradual, la bajada de la tasa de víctimas con su ciclo anual, y un cambio brusco, el confinamiento, que son los dos cambios que se analizan en la Sección 5.
+En conjunto, la figura muestra que el flujo combina un cambio gradual, la bajada de la tasa de víctimas con su ciclo anual, y un cambio brusco, el confinamiento, que son los dos cambios que se analizan en la Sección 5. Además, el panel inferior muestra un tercer cambio, también gradual, en la distribución de los atributos (*covariate shift*): cada vez hay más accidentes con bici y con VMP. Este cambio no altera por sí solo la relación entre los atributos y las víctimas, pero sí la frecuencia con la que el modelo ve cada combinación de atributos.
 
 ## 3. Accidentes con víctimas
 
