@@ -48,7 +48,9 @@ El tiempo de cada configuración es el tiempo de procesador (CPU) que mide MOA. 
 
 ### 1.2. Detectores de cambio
 
-Los detectores de cambio vigilan una secuencia de valores, normalmente un 1 cuando el clasificador falla y un 0 cuando acierta, y avisan cuando su media cambia. Se emplean tres detectores, con la configuración por defecto de MOA:
+En un flujo real, la relación entre los atributos y la etiqueta puede cambiar con el tiempo (*concept drift*), y entonces un modelo entrenado con el concepto anterior empieza a equivocarse. Los clasificadores incrementales se adaptan poco a poco, pero siguen arrastrando lo que aprendieron antes del cambio, por lo que tardan en recuperarse. Los detectores de cambio sirven para saber cuándo se ha producido ese cambio, ya sea para reaccionar a tiempo, por ejemplo sustituyendo el modelo por uno nuevo, o simplemente para situar en el tiempo los cambios del flujo, como el confinamiento de 2020.
+
+Como el concepto real no se conoce, el cambio se detecta normalmente de forma indirecta, a través del error del clasificador (Gama et al., 2004). Cada instancia aporta un 1 si el clasificador falla y un 0 si acierta, de modo que la media de esa secuencia es la tasa de error. Mientras el concepto se mantiene, esa tasa permanece estable o baja a medida que el modelo aprende, y si sube de forma significativa lo más probable es que el concepto haya cambiado. Cada detector decide de una manera distinta cuándo una subida es lo bastante grande para no deberse al azar. En este trabajo se emplean tres, con la configuración por defecto de MOA:
 
 - **ADaptive WINdowing (ADWIN):** mantiene una ventana de tamaño variable y la corta cuando dos fragmentos de ella tienen medias distintas, con una cota que depende de δ = 0.002 y del tamaño de los fragmentos (Bifet & Gavaldà, 2007).
 - **Drift Detection Method (DDM):** sigue la tasa de error $p$ y su desviación $s = √(p(1-p)/n)$ desde el último cambio, guarda el mínimo de $p + s$ y da aviso cuando $p + s$ supera $p_{min} + 2 s_{min}$ y cambio cuando supera $p_{min} + 3 s_{min}$, siempre a partir de 30 instancias (Gama et al., 2004).
