@@ -143,7 +143,7 @@ El tiempo es el único atributo con una categoría de desconocidos grande, y su 
 | despejado | 112618 | 50.92 | 73.30 |
 | lluvia | 11951 | 52.20 | 7.78 |
 
-En el 12.59 % de los accidentes el tiempo está vacío o figura como «se desconoce», y de esos accidentes solo un 3.40 % tiene víctimas, frente al 39–52 % del resto. Este patrón refleja la forma en que se rellena el parte, y no algo que se conozca en el momento del aviso. Sin embargo, el modelo lo aprovecha cuando el desconocido se trata como una categoría más, ya que la Kappa del Hoeffding Tree en «con víctimas» subía así de 53.53 a 56.32 sin añadir ninguna otra información del accidente. Por ello, el tiempo, el distrito y el tipo de accidente desconocidos se escriben en el ARFF como valor ausente (`?`).
+En el 12.59 % de los accidentes el tiempo está vacío o figura como «se desconoce», y de esos accidentes solo un 3.40 % tiene víctimas, frente al 39–52 % del resto. Este patrón refleja la forma en que se rellena el parte, y no algo que se conozca en el momento del aviso. Sin embargo, el modelo lo aprovecha cuando el desconocido se trata como una categoría más, ya que la Kappa del Hoeffding Tree en «con víctimas» subía así de 53.53 a 56.32 sin añadir ninguna otra información del accidente. Se trata de una fuga de información (*data leakage*), ya que el modelo aprende de cómo se rellena el parte después del accidente y no del propio accidente. Por ello, el tiempo, el distrito y el tipo de accidente desconocidos se escriben en el ARFF como valor ausente (`?`), que los clasificadores de MOA ignoran tanto al entrenar como al predecir.
 
 ### 2.2. El alcohol fuera del modelo principal
 
