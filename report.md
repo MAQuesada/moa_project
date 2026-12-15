@@ -54,7 +54,11 @@ Como el concepto real no se conoce, el cambio se detecta normalmente de forma in
 
 - **ADaptive WINdowing (ADWIN):** guarda los valores recientes en una ventana que crece mientras no hay cambios. Cada vez que llega un valor, compara la parte antigua de la ventana con la parte reciente y, si sus medias son demasiado distintas, descarta la parte antigua y da un cambio. La diferencia necesaria es mayor cuantos menos datos hay y cuanto menor es el parámetro de confianza δ, que en MOA vale 0.002, de modo que ADWIN solo avisa cuando hay mucha evidencia de que la media ha cambiado (Bifet & Gavaldà, 2007).
 - **Drift Detection Method (DDM):** sigue la tasa de error $p$ y su desviación $s = \sqrt{\frac{p(1-p)}{n}}$ desde el último cambio, guarda el mínimo de $p + s$ y da aviso cuando $p + s$ supera $p_{min} + 2 s_{min}$ y cambio cuando supera $p_{min} + 3 s_{min}$, siempre a partir de 30 instancias (Gama et al., 2004).
-- **Page-Hinkley:** acumula cuánto supera cada valor a la media hasta ese momento, descontando una tolerancia δ = 0.005 y aplicando un factor de olvido α = 0.9999, y avisa cuando la suma supera λ = 50 (Page, 1954).
+- **Page-Hinkley:** compara cada valor $x_t$ con la media $\bar{x}_t$ de todos los valores desde el último cambio y va sumando en $m_t$ cuánto la supera, descontando en cada paso una pequeña tolerancia δ = 0.005 para que los excesos mínimos no cuenten:
+
+  $$\bar{x}_t = \bar{x}_{t-1} + \frac{x_t - \bar{x}_{t-1}}{t} \qquad\qquad m_t = \alpha\, m_{t-1} + \left(x_t - \bar{x}_t - \delta\right)$$
+
+  El factor α = 0.9999 hace que la suma olvide poco a poco los valores antiguos, y el detector da un cambio cuando $m_t$ supera el umbral λ = 50, es decir, cuando el error lleva un tiempo claramente por encima de su media (Page, 1954).
 
 Estos detectores se usan de dos formas. Por un lado, se aplican sobre el error del clasificador, que es lo que hace el envoltorio `SingleClassifierDrift` (SCD) descrito en la Sección 1.3. Por otro lado, se aplican sobre la etiqueta mediante la clase propia `java/LabelDetectors.java`, que pasa a cada detector la etiqueta de cada accidente codificada con 1 = «sí». De este modo, con la etiqueta tal cual el detector ve si sube la tasa de «sí», y con 1 − etiqueta, si baja.
 
