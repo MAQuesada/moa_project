@@ -147,7 +147,7 @@ En el 12.59 % de los accidentes el tiempo está vacío o figura como «se descon
 
 ### 2.2. El alcohol fuera del modelo principal
 
-La prueba de alcohol se realiza en el lugar del accidente, después del aviso, por lo que no se conoce en el momento en que hay que decidir qué aviso atender primero. Además, su relación con las víctimas va en sentido contrario al esperado, ya que los accidentes con positivo tienen menos víctimas (33.73 %) que los negativos (45.79 %). Esta diferencia probablemente se deba al tipo de accidente: un 36.64 % de los positivos son choques contra un obstáculo fijo, frente al 13.26 % de los negativos, y esos choques tienen víctimas en solo un 14.57 % de los casos. Por ello, el alcohol se evalúa aparte, en la Sección 6.
+La prueba de alcohol se realiza en el lugar del accidente, después del aviso, por lo que no se conoce en el momento en que hay que decidir qué aviso atender primero, y usarla para predecir supondría de nuevo una fuga de información (*data leakage*). Además, su relación con las víctimas va en sentido contrario al esperado, ya que los accidentes con positivo tienen menos víctimas (33.73 %) que los negativos (45.79 %). Esta diferencia probablemente se deba a que el tipo de accidente actúa como variable de confusión (*confounding variable*), es decir, una variable relacionada a la vez con el alcohol y con las víctimas: un 36.64 % de los positivos son choques contra un obstáculo fijo, frente al 13.26 % de los negativos, y esos choques tienen víctimas en solo un 14.57 % de los casos. El alcohol no reduce las víctimas, sino que se asocia a un tipo de accidente que rara vez las tiene. Por ello, el alcohol se evalúa aparte, en la Sección 6.
 
 ### 2.3. El cambio gradual
 
