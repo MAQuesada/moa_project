@@ -171,7 +171,7 @@ En conjunto, la figura muestra que el flujo combina un cambio gradual, la bajada
 
 La Tabla 4 recoge los resultados de las 13 configuraciones sobre la etiqueta «con víctimas». Las métricas corresponden al flujo completo y el tamaño es el del modelo al final del flujo.
 
-**Tabla 4.** Resultados en «con víctimas». Las tres Kappa van multiplicadas por 100, como las da MOA.
+**Tabla 4.** Resultados en «con víctimas». Las tres Kappa van multiplicadas por 100, como las da MOA, y el tamaño de las filas SCD es el de su clasificador interno, sin contar el detector.
 
 | Clasificador | Aciertos (%) | Kappa | Kappa temporal | Kappa M | CPU (s) | Modelo final (MB) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -191,9 +191,9 @@ La Tabla 4 recoge los resultados de las 13 configuraciones sobre la etiqueta «c
 
 En primer lugar, Naive Bayes obtiene los mejores resultados y es, sin contar las líneas base, el clasificador más barato, con una Kappa de 55.02 y un 77.97 % de aciertos en 0.64 s de CPU, mientras que el Hoeffding Tree (53.53) y HAT (52.27) quedan cerca. En segundo lugar, los conjuntos de modelos quedan por debajo, con una Kappa de 46.61 en Leveraging Bagging y de 44.98 en ARF. Además, ARF tarda 662.57 s, unas 1000 veces más que Naive Bayes, y su modelo final ocupa 1343 MB, frente a los 0.92 MB del Hoeffding Tree, lo que indica que, con estos atributos, los conjuntos no mejoran a los modelos sencillos y tienen un coste mucho mayor.
 
-Por otro lado, un accidente apenas informa sobre el siguiente, ya que No Change acierta menos que predecir siempre «sin víctimas» (51.29 % frente a 55.03 %), y por ello la Kappa temporal es casi igual a la Kappa. Con respecto a los detectores, ninguno llega a saltar, de modo que las seis configuraciones con SCD producen exactamente las mismas predicciones, accidente a accidente, que su clasificador base, tal y como se analiza en la Sección 5.
+En cuanto a las líneas base, un accidente apenas informa sobre el siguiente, ya que No Change acierta menos que predecir siempre «sin víctimas» (51.29 % frente a 55.03 %). Por ello, la Kappa temporal de los clasificadores es casi igual a su Kappa.
 
-En cuanto al tamaño de las filas SCD, este corresponde al clasificador interno sin el detector, ya que SCD repite la medida de su clasificador con el mismo nombre y MOA conserva esa. El Naive Bayes interno ocupa menos que el Naive Bayes independiente (3680 frente a 12120 bytes), porque SCD no le pasa la cabecera del flujo (no llama a `setModelContext`), y sin ella el modelo ocupa 8440 bytes menos.
+En cuanto a las filas con SCD (Sección 1.3), ninguno de los detectores llega a saltar, de modo que las seis configuraciones producen exactamente las mismas predicciones, accidente a accidente, que su clasificador base, tal y como se analiza en la Sección 5.
 
 La Figura 2 permite comprobar si el orden de los clasificadores de la Tabla 4 se mantiene a lo largo del tiempo o depende de un periodo concreto. Cada línea corresponde a un clasificador y cada punto a una de las 308 muestras de MOA, tomadas cada 500 accidentes, en las que la Kappa se calcula sobre los últimos 1000 accidentes. El eje vertical es la Kappa en la escala de MOA, es decir, multiplicada por 100, y la banda gris marca el estado de alarma. Las líneas base no se dibujan, ya que su Kappa en el flujo completo es de 1.58 (No Change) y 0 (Majority Class), y tampoco las configuraciones con SCD, que coinciden con su clasificador base.
 
@@ -207,7 +207,7 @@ Los cinco clasificadores evolucionan de forma similar, casi siempre con una Kapp
 
 La Tabla 5 presenta los mismos resultados para la etiqueta KSI, a los que se añaden la precisión, la exhaustividad y el F1 de la clase «sí».
 
-**Tabla 5.** Resultados en KSI. Las tres Kappa van multiplicadas por 100, y la precisión y el F1 de Majority Class no están definidos porque nunca predice «sí».
+**Tabla 5.** Resultados en KSI. Las tres Kappa van multiplicadas por 100, y la precisión y el F1 de Majority Class no están definidos porque nunca predice «sí». El tamaño de las filas SCD es el de su clasificador interno, sin contar el detector.
 
 | Clasificador | Aciertos (%) | Kappa | Kappa temporal | Kappa M | Precisión sí (%) | Exhaustividad sí (%) | F1 sí (%) | CPU (s) | Modelo final (MB) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
