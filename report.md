@@ -30,27 +30,35 @@ flowchart TD
 
 ### 1.1. Evaluación prequential y métricas
 
-En la evaluación *prequential* cada accidente se usa primero para probar el modelo y después para entrenarlo (*test-then-train*), de modo que todos los accidentes cuentan como prueba y el modelo nunca conoce la etiqueta antes de predecirla (Gama et al., 2013). Cada configuración se evalúa con la tarea `EvaluatePrequential` de MOA sobre el flujo completo, con un evaluador en ventana de 1000 accidentes (entre dos y tres semanas) que calcula además la precisión, la exhaustividad y la puntuación F1 de cada clase. MOA escribe una muestra de las métricas cada 500 accidentes, unos 9 días, y la opción `-o` guarda también la predicción de cada accidente.
+En la evaluación *prequential* cada accidente se usa primero para probar el modelo y después para entrenarlo (*test-then-train*), de modo que todos los accidentes cuentan como prueba y el modelo nunca conoce la etiqueta antes de predecirla (Gama et al., 2013). Para evaluar, se usa la tarea `EvaluatePrequential` de MOA sobre el flujo completo, con un evaluador en ventana de 1000 accidentes (entre dos y tres semanas). Además del porcentaje de aciertos y las tres variantes de Kappa, que son las métricas que usa MOA por defecto, se evalúan la precisión, la exhaustividad y la puntuación F1 de cada clase. MOA registra una muestra de las métricas cada 500 accidentes (aproximadamente 9 días) y guarda además la predicción del modelo para cada accidente, a partir de la cual se calculan las métricas del flujo completo que recogen las tablas.
 
-Esta ventana es la que se dibuja en las curvas de las figuras, lo que permite ver cómo se comporta el modelo en cada momento, mientras que las tablas resumen el flujo completo. Estas tablas se calculan a partir de las predicciones guardadas, con las mismas fórmulas que el evaluador acumulado de MOA, y en el Hoeffding Tree de «con víctimas» ambos cálculos coinciden exactamente (un 77.22 % de aciertos y una Kappa de 53.53).
+Las tres variantes de Kappa comparan el porcentaje de aciertos del modelo, $p_0$, con el de un clasificador de referencia, $p_{ref}$, mediante la siguiente expresión:
 
-Las tres variantes de Kappa comparan el porcentaje de aciertos del modelo, $p_0$, con el de un clasificador de referencia, $p_{ref}$, mediante $\kappa = (p_0 - p_{ref}) / (1 - p_{ref})$. Esta expresión equivale a $\kappa = 1 - (1 - p_0) / (1 - p_{ref})$, es decir, a la reducción relativa del error del modelo respecto a su referencia. MOA da las tres en porcentaje, multiplicadas por 100, y así se presentan en todas las tablas. De este modo, la Kappa de 55.02 de Naive Bayes en la Tabla 4 equivale a κ = 0.55 e indica que el modelo comete un 55.02 % menos de errores que su referencia. En esta escala, un 0 significa no mejorar a la referencia y un 100 significa acertar siempre. Las tres variantes se diferencian en la referencia que emplean:
+$$\kappa = \frac{p_0 - p_{ref}}{1 - p_{ref}} = 1 - \frac{1 - p_0}{1 - p_{ref}}$$
+
+La segunda forma muestra que la Kappa es la reducción relativa del error del modelo respecto a su referencia. MOA da las tres en porcentaje, multiplicadas por 100, y así se presentan en todas las tablas. En esta escala, un 0 significa no mejorar a la referencia y un 100 significa acertar siempre. Las tres variantes se diferencian en la referencia que emplean:
 
 - **Kappa:** la referencia es un clasificador aleatorio que predice cada clase con la misma frecuencia que el modelo, tal y como se define en Cohen (1960), y su valor está entre −100 y 100.
 - **Kappa temporal:** la referencia es el clasificador No Change, que repite la etiqueta del accidente anterior, por lo que un valor negativo indica que copiar la última etiqueta acierta más que el modelo.
-- **Kappa M:** la referencia es el clasificador Majority Class, que predice la clase mayoritaria vista hasta ese momento.
+- **Kappa M:** la referencia es el clasificador Majority Class, que predice la clase mayoritaria vista hasta ese momento, por lo que un valor negativo indica que predecir siempre esa clase acierta más que el modelo.
 
-A diferencia de la Kappa, la Kappa temporal y la Kappa M pueden bajar de −100, ya que su mínimo es $-p_{ref} / (1 - p_{ref})$ y queda por debajo de −1 siempre que la referencia acierte más de la mitad de las veces. En KSI se emplean además la precisión (*precision*), que mide qué fracción de los accidentes predichos como KSI lo son, la exhaustividad (*recall*), que mide qué fracción de los KSI reales detecta el modelo, y el F1, que es la media armónica de ambas.
+Las demás métricas que se emplean son la precisión (*precision*), que mide qué fracción de los accidentes predichos como KSI lo son, la exhaustividad (*recall*), que mide qué fracción de los KSI reales detecta el modelo, y el F1, que es la media armónica de ambas.
 
 El tiempo de cada configuración es el tiempo de procesador (CPU) que mide MOA. El tamaño del modelo, en megabytes (MB), se mide en otra ejecución de la misma configuración, con una muestra cada 10000 accidentes, ya que medir un conjunto grande de modelos cuesta más que entrenarlo y MOA sumaría ese coste al tiempo de la ejecución principal.
 
 ### 1.2. Detectores de cambio
 
-Los detectores de cambio vigilan una secuencia de valores, normalmente un 1 cuando el clasificador falla y un 0 cuando acierta, y avisan cuando su media cambia. Se emplean tres detectores, con la configuración por defecto de MOA:
+En un flujo real, la relación entre los atributos y la etiqueta puede cambiar con el tiempo (*concept drift*), y entonces un modelo entrenado con el concepto anterior empieza a equivocarse. Los clasificadores incrementales se adaptan poco a poco, pero siguen arrastrando lo que aprendieron antes del cambio, por lo que tardan en recuperarse. Los detectores de cambio sirven para saber cuándo se ha producido ese cambio, ya sea para reaccionar a tiempo, por ejemplo sustituyendo el modelo por uno nuevo, o simplemente para situar en el tiempo los cambios del flujo, como el confinamiento de 2020.
 
-- **ADaptive WINdowing (ADWIN):** mantiene una ventana de tamaño variable y la corta cuando dos fragmentos de ella tienen medias distintas, con una cota que depende de δ = 0.002 y del tamaño de los fragmentos (Bifet & Gavaldà, 2007).
-- **Drift Detection Method (DDM):** sigue la tasa de error $p$ y su desviación $s = √(p(1-p)/n)$ desde el último cambio, guarda el mínimo de $p + s$ y da aviso cuando $p + s$ supera $p_{min} + 2 s_{min}$ y cambio cuando supera $p_{min} + 3 s_{min}$, siempre a partir de 30 instancias (Gama et al., 2004).
-- **Page-Hinkley:** acumula cuánto supera cada valor a la media hasta ese momento, descontando una tolerancia δ = 0.005 y aplicando un factor de olvido α = 0.9999, y avisa cuando la suma supera λ = 50 (Page, 1954).
+Como el concepto real no se conoce, el cambio se detecta normalmente de forma indirecta, a través del error del clasificador (Gama et al., 2004). Cada instancia aporta un 1 si el clasificador falla y un 0 si acierta, de modo que la media de esa secuencia es la tasa de error. Mientras el concepto se mantiene, esa tasa permanece estable o baja a medida que el modelo aprende, y si sube de forma significativa lo más probable es que el concepto haya cambiado. Cada detector decide de una manera distinta cuándo una subida es lo bastante grande para no deberse al azar. En este trabajo se emplean tres, con la configuración por defecto de MOA:
+
+- **ADaptive WINdowing (ADWIN):** guarda los valores recientes en una ventana que crece mientras no hay cambios. Cada vez que llega un valor, compara la parte antigua de la ventana con la parte reciente y, si sus medias son demasiado distintas, descarta la parte antigua y da un cambio. La diferencia necesaria es mayor cuantos menos datos hay y cuanto menor es el parámetro de confianza δ, que en MOA vale 0.002, de modo que ADWIN solo avisa cuando hay mucha evidencia de que la media ha cambiado (Bifet & Gavaldà, 2007).
+- **Drift Detection Method (DDM):** sigue la tasa de error $p$ y su desviación $s = \sqrt{\frac{p(1-p)}{n}}$ desde el último cambio, guarda el mínimo de $p + s$ y da aviso cuando $p + s$ supera $p_{min} + 2 s_{min}$ y cambio cuando supera $p_{min} + 3 s_{min}$, siempre a partir de 30 instancias (Gama et al., 2004).
+- **Page-Hinkley:** compara cada valor $x_t$ con la media $\bar{x}_t$ de todos los valores desde el último cambio y va sumando en $m_t$ cuánto la supera, descontando en cada paso una pequeña tolerancia δ = 0.005 para que los excesos mínimos no cuenten:
+
+    $$\bar{x}_t = \bar{x}_{t-1} + \frac{x_t - \bar{x}_{t-1}}{t} \qquad\qquad m_t = \alpha\, m_{t-1} + \left(x_t - \bar{x}_t - \delta\right)$$
+
+    El factor α = 0.9999 hace que la suma olvide poco a poco los valores antiguos, y el detector da un cambio cuando $m_t$ supera el umbral λ = 50, es decir, cuando el error lleva un tiempo claramente por encima de su media (Page, 1954).
 
 Estos detectores se usan de dos formas. Por un lado, se aplican sobre el error del clasificador, que es lo que hace el envoltorio `SingleClassifierDrift` (SCD) descrito en la Sección 1.3. Por otro lado, se aplican sobre la etiqueta mediante la clase propia `java/LabelDetectors.java`, que pasa a cada detector la etiqueta de cada accidente codificada con 1 = «sí». De este modo, con la etiqueta tal cual el detector ve si sube la tasa de «sí», y con 1 − etiqueta, si baja.
 
@@ -139,11 +147,11 @@ El tiempo es el único atributo con una categoría de desconocidos grande, y su 
 | despejado | 112618 | 50.92 | 73.30 |
 | lluvia | 11951 | 52.20 | 7.78 |
 
-En el 12.59 % de los accidentes el tiempo está vacío o figura como «se desconoce», y de esos accidentes solo un 3.40 % tiene víctimas, frente al 39–52 % del resto. Este patrón refleja la forma en que se rellena el parte, y no algo que se conozca en el momento del aviso. Sin embargo, el modelo lo aprovecha cuando el desconocido se trata como una categoría más, ya que la Kappa del Hoeffding Tree en «con víctimas» subía así de 53.53 a 56.32 sin añadir ninguna otra información del accidente. Por ello, el tiempo, el distrito y el tipo de accidente desconocidos se escriben en el ARFF como valor ausente (`?`).
+En el 12.59 % de los accidentes el tiempo está vacío o figura como «se desconoce», y de esos accidentes solo un 3.40 % tiene víctimas, frente al 39–52 % del resto. Este patrón refleja la forma en que se rellena el parte, y no algo que se conozca en el momento del aviso. Sin embargo, el modelo lo aprovecha cuando el desconocido se trata como una categoría más, ya que la Kappa del Hoeffding Tree en «con víctimas» subía así de 53.53 a 56.32 sin añadir ninguna otra información del accidente. Se trata de una fuga de información (*data leakage*), ya que el modelo aprende de cómo se rellena el parte después del accidente y no del propio accidente. Por ello, el tiempo, el distrito y el tipo de accidente desconocidos se escriben en el ARFF como valor ausente (`?`), que los clasificadores de MOA ignoran tanto al entrenar como al predecir.
 
 ### 2.2. El alcohol fuera del modelo principal
 
-La prueba de alcohol se realiza en el lugar del accidente, después del aviso, por lo que no se conoce en el momento en que hay que decidir qué aviso atender primero. Además, su relación con las víctimas va en sentido contrario al esperado, ya que los accidentes con positivo tienen menos víctimas (33.73 %) que los negativos (45.79 %). Esta diferencia probablemente se deba al tipo de accidente: un 36.64 % de los positivos son choques contra un obstáculo fijo, frente al 13.26 % de los negativos, y esos choques tienen víctimas en solo un 14.57 % de los casos. Por ello, el alcohol se evalúa aparte, en la Sección 6.
+La prueba de alcohol se realiza en el lugar del accidente, después del aviso, por lo que no se conoce en el momento en que hay que decidir qué aviso atender primero, y usarla para predecir supondría de nuevo una fuga de información (*data leakage*). Además, su relación con las víctimas va en sentido contrario al esperado, ya que los accidentes con positivo tienen menos víctimas (33.73 %) que los negativos (45.79 %). Esta diferencia probablemente se deba a que el tipo de accidente actúa como variable de confusión (*confounding variable*), es decir, una variable relacionada a la vez con el alcohol y con las víctimas: un 36.64 % de los positivos son choques contra un obstáculo fijo, frente al 13.26 % de los negativos, y esos choques tienen víctimas en solo un 14.57 % de los casos. El alcohol no reduce las víctimas, sino que se asocia a un tipo de accidente que rara vez las tiene. Por ello, el alcohol se evalúa aparte, en la Sección 6.
 
 ### 2.3. El cambio gradual
 
@@ -157,13 +165,13 @@ Se observa que la tasa de víctimas baja año a año, del 48.75 % en 2019 al 40.
 
 En cuanto a los vehículos, los accidentes con bici pasan del 3.63 % en 2019 al 6.21 % en 2026, y los de VMP del 0.32 % en 2019 a un máximo del 3.48 % en 2023, para bajar después al 2.30 % en 2026. En la curva mensual, la bici alcanza el 15.37 % en mayo de 2020 y el VMP un máximo del 5.24 % en agosto de 2024. Este pico de la bici se debe tanto a la caída del total como a un aumento de los accidentes con bici, ya que mayo de 2020 tuvo 107 accidentes con bici de 696, frente a 76 de 1880 en mayo de 2019.
 
-En conjunto, la figura muestra que el flujo combina un cambio gradual, la bajada de la tasa de víctimas con su ciclo anual, y un cambio brusco, el confinamiento, que son los dos cambios que se analizan en la Sección 5.
+En conjunto, la figura muestra que el flujo combina un cambio gradual, la bajada de la tasa de víctimas con su ciclo anual, y un cambio brusco, el confinamiento, que son los dos cambios que se analizan en la Sección 5. Además, el panel inferior muestra un tercer cambio, también gradual, en la distribución de los atributos (*covariate shift*): cada vez hay más accidentes con bici y con VMP. Este cambio no altera por sí solo la relación entre los atributos y las víctimas, pero sí la frecuencia con la que el modelo ve cada combinación de atributos.
 
 ## 3. Accidentes con víctimas
 
 La Tabla 4 recoge los resultados de las 13 configuraciones sobre la etiqueta «con víctimas». Las métricas corresponden al flujo completo y el tamaño es el del modelo al final del flujo.
 
-**Tabla 4.** Resultados en «con víctimas». Las tres Kappa van multiplicadas por 100, como las da MOA.
+**Tabla 4.** Resultados en «con víctimas». Las tres Kappa van multiplicadas por 100, como las da MOA, y el tamaño de las filas SCD es el de su clasificador interno, sin contar el detector.
 
 | Clasificador | Aciertos (%) | Kappa | Kappa temporal | Kappa M | CPU (s) | Modelo final (MB) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -183,9 +191,9 @@ La Tabla 4 recoge los resultados de las 13 configuraciones sobre la etiqueta «c
 
 En primer lugar, Naive Bayes obtiene los mejores resultados y es, sin contar las líneas base, el clasificador más barato, con una Kappa de 55.02 y un 77.97 % de aciertos en 0.64 s de CPU, mientras que el Hoeffding Tree (53.53) y HAT (52.27) quedan cerca. En segundo lugar, los conjuntos de modelos quedan por debajo, con una Kappa de 46.61 en Leveraging Bagging y de 44.98 en ARF. Además, ARF tarda 662.57 s, unas 1000 veces más que Naive Bayes, y su modelo final ocupa 1343 MB, frente a los 0.92 MB del Hoeffding Tree, lo que indica que, con estos atributos, los conjuntos no mejoran a los modelos sencillos y tienen un coste mucho mayor.
 
-Por otro lado, un accidente apenas informa sobre el siguiente, ya que No Change acierta menos que predecir siempre «sin víctimas» (51.29 % frente a 55.03 %), y por ello la Kappa temporal es casi igual a la Kappa. Con respecto a los detectores, ninguno llega a saltar, de modo que las seis configuraciones con SCD producen exactamente las mismas predicciones, accidente a accidente, que su clasificador base, tal y como se analiza en la Sección 5.
+En cuanto a las líneas base, un accidente apenas informa sobre el siguiente, ya que No Change acierta menos que predecir siempre «sin víctimas» (51.29 % frente a 55.03 %). Por ello, la Kappa temporal de los clasificadores es casi igual a su Kappa.
 
-En cuanto al tamaño de las filas SCD, este corresponde al clasificador interno sin el detector, ya que SCD repite la medida de su clasificador con el mismo nombre y MOA conserva esa. El Naive Bayes interno ocupa menos que el Naive Bayes independiente (3680 frente a 12120 bytes), porque SCD no le pasa la cabecera del flujo (no llama a `setModelContext`), y sin ella el modelo ocupa 8440 bytes menos.
+En cuanto a las filas con SCD (Sección 1.3), ninguno de los detectores llega a saltar, de modo que las seis configuraciones producen exactamente las mismas predicciones, accidente a accidente, que su clasificador base, tal y como se analiza en la Sección 5.
 
 La Figura 2 permite comprobar si el orden de los clasificadores de la Tabla 4 se mantiene a lo largo del tiempo o depende de un periodo concreto. Cada línea corresponde a un clasificador y cada punto a una de las 308 muestras de MOA, tomadas cada 500 accidentes, en las que la Kappa se calcula sobre los últimos 1000 accidentes. El eje vertical es la Kappa en la escala de MOA, es decir, multiplicada por 100, y la banda gris marca el estado de alarma. Las líneas base no se dibujan, ya que su Kappa en el flujo completo es de 1.58 (No Change) y 0 (Majority Class), y tampoco las configuraciones con SCD, que coinciden con su clasificador base.
 
@@ -199,7 +207,7 @@ Los cinco clasificadores evolucionan de forma similar, casi siempre con una Kapp
 
 La Tabla 5 presenta los mismos resultados para la etiqueta KSI, a los que se añaden la precisión, la exhaustividad y el F1 de la clase «sí».
 
-**Tabla 5.** Resultados en KSI. Las tres Kappa van multiplicadas por 100, y la precisión y el F1 de Majority Class no están definidos porque nunca predice «sí».
+**Tabla 5.** Resultados en KSI. Las tres Kappa van multiplicadas por 100, y la precisión y el F1 de Majority Class no están definidos porque nunca predice «sí». El tamaño de las filas SCD es el de su clasificador interno, sin contar el detector.
 
 | Clasificador | Aciertos (%) | Kappa | Kappa temporal | Kappa M | Precisión sí (%) | Exhaustividad sí (%) | F1 sí (%) | CPU (s) | Modelo final (MB) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
